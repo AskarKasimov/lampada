@@ -13,10 +13,10 @@ import '../../../../core/widgets/app_share_button.dart';
 import '../../../../core/widgets/reading_overflow_listener.dart';
 import '../../../bookmarks/domain/entities/bookmark.dart';
 import '../../../bookmarks/presentation/widgets/bookmark_button.dart';
-import '../../domain/course_calendar.dart';
-import '../../domain/course_topic_titles.dart';
 import '../../domain/entities/day_card.dart';
 import '../../domain/entities/day_progress.dart';
+import '../../domain/entities/reading_plan.dart';
+import '../../domain/reading_plans.dart';
 import '../../domain/split_course_text.dart';
 import '../providers/providers.dart';
 import '../theme/card_type_style.dart';
@@ -31,6 +31,8 @@ import 'lamp_lit_screen.dart';
 
 typedef _TopicPage = ({DayCard topic, String text, int index, int count});
 
+/// Читалка плана чтения: курса «Основы веры» или плана по книге.
+///
 /// Тема читается по чанкам. Отдельной страницы завершения нет: тему
 /// засчитывает свайп с её последнего чанка к следующей теме. Одно открытие
 /// короткой темы прочтением не считается.
@@ -38,11 +40,13 @@ class CourseReaderScreen extends ConsumerStatefulWidget {
   const CourseReaderScreen({
     required this.currentTopic,
     this.initialPage = 0,
+    this.plan = basicsPlan,
     super.key,
   });
 
   final DayCard currentTopic;
   final int initialPage;
+  final ReadingPlan plan;
 
   @override
   ConsumerState<CourseReaderScreen> createState() => _CourseReaderScreenState();
@@ -51,15 +55,22 @@ class CourseReaderScreen extends ConsumerStatefulWidget {
 class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
   final _fullTextNeeded = <String, bool>{};
 
+  ReadingPlan get _plan => widget.plan;
+  bool get _isCourse => _plan.id == basicsPlanId;
+  int get _topicCount => _plan.topicCount;
+  PlanTopicRef _ref(int topic) => (planId: _plan.id, topic: topic);
+  LoadedContent get _loadedContent =>
+      _isCourse ? LoadedContent.courseTopic : LoadedContent.planChapter;
+
   late final _pages = _pagesFor(widget.currentTopic);
   late final _controller = PageController(initialPage: _initialIndex);
   late int _index = _initialIndex;
   late var _savedPosition = (
-    topic: _topicNumber(widget.currentTopic.id),
+    topic: planTopicNumberOf(widget.currentTopic.id),
     page: _initialIndex - _leading,
   );
   late var _confirmedPosition = (
-    topic: _topicNumber(widget.currentTopic.id),
+    topic: planTopicNumberOf(widget.currentTopic.id),
     page: _initialIndex - _leading,
   );
   Future<void> _pendingSave = Future.value();
@@ -78,8 +89,8 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
 
   int get _initialIndex =>
       _leading + widget.initialPage.clamp(0, _pages.length - 1);
-  int get _leading => _topicNumber(_pages.first.topic.id) > 1 ? 1 : 0;
-  bool get _hasNext => _topicNumber(_pages.last.topic.id) < courseTopicCount;
+  int get _leading => planTopicNumberOf(_pages.first.topic.id) > 1 ? 1 : 0;
+  bool get _hasNext => planTopicNumberOf(_pages.last.topic.id) < _topicCount;
   bool get _isBoundary =>
       _index < _leading || _index >= _leading + _pages.length;
   _TopicPage get _visible =>
@@ -90,10 +101,10 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
     super.initState();
     // Прогреваем: аналитике при отметке темы нужно состояние «до записи».
     ref
-      ..read(completedCourseTopicsProvider)
+      ..read(completedPlanTopicsProvider(_plan.id))
       ..read(dayProgressProvider);
-    final topic = _topicNumber(widget.currentTopic.id);
-    if (topic > 1) ref.read(courseTopicByNumberProvider(topic - 1));
+    final topic = planTopicNumberOf(widget.currentTopic.id);
+    if (topic > 1) ref.read(planTopicByNumberProvider(_ref(topic - 1)));
     unawaited(_maybeHintContents());
     // Старые версии сохраняли позицию на странице завершения, а ОС могла
     // закрыть приложение раньше записи самого завершения.
@@ -108,12 +119,14 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
   /// После последней темы листать некуда, поэтому её засчитывает показ
   /// последнего чанка.
   bool _isFinalChunk(_TopicPage page) =>
-      _topicNumber(page.topic.id) == courseTopicCount &&
+      planTopicNumberOf(page.topic.id) == _topicCount &&
       page.index == page.count - 1;
 
   Future<void> _resumeCompletion(int topic) async {
     try {
-      final completed = await ref.read(completedCourseTopicsProvider.future);
+      final completed = await ref.read(
+        completedPlanTopicsProvider(_plan.id).future,
+      );
       // Подтверждённый финал восстанавливаем без новой отметки активности дня.
       if (mounted && !completed.contains(topic)) _queueCompletion(topic);
     } on Object {
@@ -148,7 +161,7 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
         previousIndex < _pages.length) {
       final left = _pages[previousIndex];
       if (left.index == left.count - 1) {
-        _queueCompletion(_topicNumber(left.topic.id), celebrate: true);
+        _queueCompletion(planTopicNumberOf(left.topic.id), celebrate: true);
       }
     }
     if (_isBoundary) {
@@ -159,7 +172,7 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
       return;
     }
     final visible = _visible;
-    final topic = _topicNumber(visible.topic.id);
+    final topic = planTopicNumberOf(visible.topic.id);
     final position = (topic: topic, page: visible.index);
     if (_savedPosition != position) {
       _savedPosition = position;
@@ -170,15 +183,18 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
   }
 
   Future<void> _savePosition(({int topic, int page}) position) async {
-    final result = await ref.read(saveCourseTopicProvider)(
+    final result = await ref.read(savePlanTopicProvider(_plan.id))(
       position.topic,
       page: position.page,
     );
     if (!mounted) return;
     if (result is Success<void>) {
       _confirmedPosition = position;
-      ref.invalidate(coursePageProvider(position.topic));
-      ref.invalidate(courseTopicProvider);
+      if (_isCourse) {
+        ref.invalidate(coursePageProvider(position.topic));
+        ref.invalidate(courseTopicProvider);
+      }
+      ref.invalidate(planTopicNumberProvider(_plan.id));
     } else {
       // Отказ не подтверждает позицию: следующий чанк повторит запись.
       if (_savedPosition == position) _savedPosition = _confirmedPosition;
@@ -191,15 +207,17 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
   Future<void> _loadTopic(bool previous) async {
     if (_loading || _isDismissing) return;
     final number = previous
-        ? _topicNumber(_pages.first.topic.id) - 1
-        : _topicNumber(_pages.last.topic.id) + 1;
-    if (number < 1 || number > courseTopicCount) return;
+        ? planTopicNumberOf(_pages.first.topic.id) - 1
+        : planTopicNumberOf(_pages.last.topic.id) + 1;
+    if (number < 1 || number > _topicCount) return;
     setState(() {
       _loading = true;
       _loadErrors.remove(previous);
     });
     try {
-      final card = await ref.read(courseTopicByNumberProvider(number).future);
+      final card = await ref.read(
+        planTopicByNumberProvider(_ref(number)).future,
+      );
       if (!mounted) return;
       final added = _pagesFor(card);
       final oldLeading = _leading;
@@ -231,7 +249,7 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
           .read(analyticsProvider)
           .log(
             AnalyticsEvent.contentLoadFailed(
-              content: LoadedContent.courseTopic,
+              content: _loadedContent,
               kind: failureKindOf(error),
             ),
           );
@@ -269,14 +287,16 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
         .read(analyticsProvider)
         .log(AnalyticsEvent.courseInfoOpened(CourseInfoScreen.contents));
     final completed = {
-      ...?ref.read(completedCourseTopicsProvider).value,
+      ...?ref.read(completedPlanTopicsProvider(_plan.id)).value,
       ..._completed,
     };
     final selected = await showCourseContentsSheet(
       context,
-      titles: courseTopicTitles,
+      titles: _plan.topicTitles,
       currentTopic: currentTopic,
       completed: completed,
+      title: _plan.title,
+      unit: _plan.unit,
     );
     if (selected != null && mounted) unawaited(_jumpToTopic(selected));
   }
@@ -288,7 +308,9 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
     if (_loading || _isDismissing) return;
     setState(() => _loading = true);
     try {
-      final card = await ref.read(courseTopicByNumberProvider(number).future);
+      final card = await ref.read(
+        planTopicByNumberProvider(_ref(number)).future,
+      );
       if (!mounted) return;
       final pages = _pagesFor(card);
       setState(() {
@@ -301,7 +323,7 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
         _index = _leading;
         _loading = false;
       });
-      if (number > 1) ref.read(courseTopicByNumberProvider(number - 1));
+      if (number > 1) ref.read(planTopicByNumberProvider(_ref(number - 1)));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_controller.hasClients) return;
         _controller.jumpToPage(_index);
@@ -313,14 +335,14 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
           .read(analyticsProvider)
           .log(
             AnalyticsEvent.contentLoadFailed(
-              content: LoadedContent.courseTopic,
+              content: _loadedContent,
               kind: failureKindOf(error),
             ),
           );
       setState(() => _loading = false);
       ScaffoldMessenger.maybeOf(
         context,
-      )?.showSnackBar(const SnackBar(content: Text('Тема недоступна')));
+      )?.showSnackBar(SnackBar(content: Text('${_plan.unit} недоступна')));
     }
   }
 
@@ -345,9 +367,11 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
 
   Future<void> _completeTopic(int topic, {required bool celebrate}) async {
     // Синхронно, чтобы не задерживать запись: провайдеры прогреты в initState.
-    final completedBefore = ref.read(completedCourseTopicsProvider).value;
+    final completedBefore = ref
+        .read(completedPlanTopicsProvider(_plan.id))
+        .value;
     final before = ref.read(dayProgressProvider).value;
-    final result = await ref.read(completeCourseTopicProvider)(topic);
+    final result = await ref.read(completePlanTopicProvider(_plan.id))(topic);
     if (!mounted) return;
     setState(() {
       _completing.remove(topic);
@@ -369,8 +393,7 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
       );
     }
     // Тема могла сохраниться даже при неудачной записи активности дня.
-    ref.invalidate(completedCourseTopicsProvider);
-    ref.invalidate(courseTopicProvider);
+    invalidatePlanProgress(ref.invalidate, _plan.id);
     if (result is Success) {
       ref.invalidate(dayProgressProvider);
       // После инвалидации: лампаду сравниваем с уже перезагруженным днём.
@@ -399,7 +422,9 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
     final exit = await showLampLit(
       context,
       before: before,
-      title: 'Тема «Основ веры» прочитана',
+      title: _isCourse
+          ? 'Тема «Основ веры» прочитана'
+          : 'Глава «Закона Божия» прочитана',
     );
     if (exit == LampLitExit.home && mounted) await _dismiss();
   }
@@ -421,13 +446,23 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
     if (completedBefore != null && !completedBefore.contains(topic)) {
       final total = completedBefore.length + 1;
       analytics.log(
-        AnalyticsEvent.courseTopicCompleted(
-          topic: topic,
-          topicsCompleted: total,
-        ),
+        _isCourse
+            ? AnalyticsEvent.courseTopicCompleted(
+                topic: topic,
+                topicsCompleted: total,
+              )
+            : AnalyticsEvent.readingPlanTopicCompleted(
+                plan: _plan.id,
+                topic: topic,
+                topicsCompleted: total,
+              ),
       );
-      if (total >= courseTopicCount) {
-        analytics.log(AnalyticsEvent.courseFinished());
+      if (total >= _topicCount) {
+        analytics.log(
+          _isCourse
+              ? AnalyticsEvent.courseFinished()
+              : AnalyticsEvent.readingPlanFinished(_plan.id),
+        );
       }
     }
     if (litBefore ?? true) return false;
@@ -441,7 +476,7 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
     if (!after.isLit(today)) return false;
     analytics.log(
       AnalyticsEvent.lampLit(
-        source: LampSource.course,
+        source: _isCourse ? LampSource.course : LampSource.plan,
         streak: after.streakOn(today),
         restarted: after.streakOn(today) == 1,
       ),
@@ -487,13 +522,13 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
     final style = CardType.basics.styleFor(brightness);
     final visible = _visible;
     final card = visible.topic;
-    final topic = _topicNumber(card.id);
+    final topic = planTopicNumberOf(card.id);
     // Пока прогресс не загружен, точку не обещаем: лампада может уже гореть.
     final lampPending =
         !(ref.watch(dayProgressProvider).value?.isLit(DateTime.now()) ?? true);
     final current = _index - _leading;
     return AnalyticsScreen(
-      screen: AppScreen.courseReader,
+      screen: _isCourse ? AppScreen.courseReader : AppScreen.planReader,
       // Страница внутри темы: курс листается сквозь темы подряд.
       page: current >= 0 && current < _pages.length
           ? _pages[current].index
@@ -532,7 +567,7 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
                           : Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Text('Тема недоступна'),
+                                Text('${_plan.unit} недоступна'),
                                 TextButton(
                                   onPressed: () {
                                     ref
@@ -544,12 +579,17 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
                                         );
                                     final previous = index < 0;
                                     final number = previous
-                                        ? _topicNumber(_pages.first.topic.id) -
+                                        ? planTopicNumberOf(
+                                                _pages.first.topic.id,
+                                              ) -
                                               1
-                                        : _topicNumber(_pages.last.topic.id) +
+                                        : planTopicNumberOf(
+                                                _pages.last.topic.id,
+                                              ) +
                                               1;
-                                    ref.invalidate(
-                                      courseTopicByNumberProvider(number),
+                                    invalidatePlanTopic(
+                                      ref.invalidate,
+                                      _ref(number),
                                     );
                                     unawaited(_loadTopic(previous));
                                   },
@@ -580,8 +620,10 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
                 },
                 headerInteractive: true,
                 header: ContentsPillButton(
-                  label: 'Основы веры · Тема №$topic',
-                  contentsLabel: 'Оглавление курса',
+                  label: '${_plan.shortTitle} · ${_plan.unit} №$topic',
+                  contentsLabel: _isCourse
+                      ? 'Оглавление курса'
+                      : 'Оглавление плана',
                   background: style.tagBackground,
                   foreground: style.tagForeground,
                   pulse: _pulseContents,
@@ -593,7 +635,7 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
                   currentIndex: _isBoundary ? -1 : visible.index,
                   accent: style.accent,
                   // Последняя тема курса засчитывается показом, без итога.
-                  lampDot: lampPending && topic < courseTopicCount,
+                  lampDot: lampPending && topic < _topicCount,
                   // Граница PageView может показывать заглушку, но точки всё ещё
                   // принадлежат последней настоящей теме в _pages.
                   onSelect: (index) {
@@ -630,7 +672,8 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
                               kind: BookmarkKind.card,
                               text: visible.text.trim(),
                               source: card.source,
-                              label: style.label,
+                              // «Основы» — подпись курса, у книги своя.
+                              label: _isCourse ? style.label : _plan.shortTitle,
                               savedAt: DateTime.fromMillisecondsSinceEpoch(0),
                             ),
                             iconSize: 28,
@@ -638,7 +681,9 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
                           ),
                           AppShareButton(
                             text: '${card.body}\n\n— ${card.source}',
-                            content: SharedContent.basics,
+                            content: _isCourse
+                                ? SharedContent.basics
+                                : SharedContent.planChapter,
                             iconSize: 28,
                             buttonSize: 56,
                           ),
@@ -646,28 +691,31 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
                       ),
                 onClose: () => unawaited(_dismiss()),
                 closeColor: colors.homeSubtitle,
-                topLeftAction: IconButton(
-                  tooltip: 'О курсе',
-                  onPressed: () {
-                    ref
-                        .read(analyticsProvider)
-                        .log(
-                          AnalyticsEvent.courseInfoOpened(
-                            CourseInfoScreen.courseDetail,
-                          ),
-                        );
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const CourseDetailScreen(),
+                // Справка есть только у курса; о книге всё говорит оглавление.
+                topLeftAction: !_isCourse
+                    ? null
+                    : IconButton(
+                        tooltip: 'О курсе',
+                        onPressed: () {
+                          ref
+                              .read(analyticsProvider)
+                              .log(
+                                AnalyticsEvent.courseInfoOpened(
+                                  CourseInfoScreen.courseDetail,
+                                ),
+                              );
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const CourseDetailScreen(),
+                            ),
+                          );
+                        },
+                        icon: Icon(
+                          CupertinoIcons.info,
+                          size: 22,
+                          color: colors.homeSubtitle,
+                        ),
                       ),
-                    );
-                  },
-                  icon: Icon(
-                    CupertinoIcons.info,
-                    size: 22,
-                    color: colors.homeSubtitle,
-                  ),
-                ),
               ),
             ),
           ),
@@ -675,9 +723,4 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
       ),
     );
   }
-}
-
-int _topicNumber(String id) {
-  final match = RegExp(r'^basics-topic-(\d+)$').firstMatch(id);
-  return int.tryParse(match?.group(1) ?? '') ?? 1;
 }

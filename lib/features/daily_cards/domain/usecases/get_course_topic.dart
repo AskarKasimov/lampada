@@ -2,8 +2,8 @@ import '../../../../core/result/result.dart';
 import '../course_calendar.dart';
 import '../entities/day_card.dart';
 import '../entities/today_cards.dart';
-import '../repositories/course_progress_repository.dart';
 import '../repositories/day_cards_repository.dart';
+import 'get_plan_topic.dart';
 
 /// Карточка «Основы» для текущей темы курса, а не для сегодняшней даты.
 ///
@@ -11,53 +11,14 @@ import '../repositories/day_cards_repository.dart';
 /// начинался с середины и читался как случайный факт. Теперь он начинает
 /// с первой темы и идёт по одной, в своём темпе — сколько за раз читать,
 /// решает сам.
-class GetCourseTopic {
-  const GetCourseTopic(this._progress, this._cards);
+class GetCourseTopic extends GetPlanTopic {
+  const GetCourseTopic(super.progress, this._cards)
+    : super(topicCount: courseTopicCount);
 
-  final CourseProgressRepository _progress;
   final DayCardsRepository _cards;
 
-  Future<Result<DayCard>> call({bool forceRefresh = false}) async {
-    final topicResult = await _progress.currentTopic();
-    switch (topicResult) {
-      case Failure(failure: final f):
-        return Failure(f);
-      case Success(value: final topic):
-        final pageResult = await _progress.currentPage(topic);
-        switch (pageResult) {
-          case Failure(failure: final failure):
-            return Failure(failure);
-          case Success(value: final page):
-            // Точная сохранённая страница важнее выбора следующей темы,
-            // включая карточку завершения уже прочитанной темы.
-            if (page != null) {
-              return forTopic(topic, forceRefresh: forceRefresh);
-            }
-        }
-        final completedResult = await _progress.completedTopics();
-        switch (completedResult) {
-          case Failure(failure: final failure):
-            return Failure(failure);
-          case Success(value: final completed):
-            // Сохраняем непрочитанную позицию, в том числе из старой схемы.
-            // После прочитанной темы продолжаем вперёд, затем закрываем пробелы.
-            for (var next = topic; next <= courseTopicCount; next++) {
-              if (!completed.contains(next)) {
-                return forTopic(next, forceRefresh: forceRefresh);
-              }
-            }
-            for (var next = 1; next < topic; next++) {
-              if (!completed.contains(next)) {
-                return forTopic(next, forceRefresh: forceRefresh);
-              }
-            }
-            // Завершённый курс остаётся доступным для повторного чтения.
-            return forTopic(topic, forceRefresh: forceRefresh);
-        }
-    }
-  }
-
   /// Карточка «Основы» для явно запрошенной темы курса.
+  @override
   Future<Result<DayCard>> forTopic(int topic, {bool forceRefresh = false}) =>
       _topicCard(topic, forceRefresh: forceRefresh);
 

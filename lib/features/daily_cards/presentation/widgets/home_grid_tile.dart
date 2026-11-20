@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/entities/day_card.dart';
 import '../theme/card_type_style.dart';
@@ -21,10 +22,19 @@ class HomeGridTile extends StatelessWidget {
     required this.background,
     this.titleTrailing,
     this.minimumHeight = minHeight,
+    this.caption,
+    this.wrapTitle = false,
     super.key,
   });
 
   final String title;
+
+  /// Мелкая подпись над названием: у плана по книге — название книги.
+  final String? caption;
+
+  /// Длинное название переносится на вторую строку, а не уменьшается до
+  /// нечитаемого кегля. Плиткам дня в половину ширины перенос не нужен.
+  final bool wrapTitle;
 
   /// Цвета плитки берутся из стиля этого типа карточки.
   final CardType type;
@@ -111,6 +121,43 @@ class HomeGridTile extends StatelessWidget {
     );
   }
 
+  Widget _title(BuildContext context) {
+    // Цвет текста как у приветствия, а не цвет плитки.
+    final style = AppTheme.cardTitleStyle(context);
+    final Widget title = wrapTitle
+        ? Text(
+            this.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          )
+        // Название дня в одну строку: если половины ширины мало, оно чуть
+        // уменьшается, а не переносится.
+        : FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(this.title, maxLines: 1, softWrap: false, style: style),
+          );
+    final caption = this.caption;
+    if (caption == null) return title;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          caption,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTheme.cardCaptionStyle(
+            context,
+          ).copyWith(color: AppColorsExtension.of(context).ink),
+        ),
+        const SizedBox(height: 2),
+        title,
+      ],
+    );
+  }
+
   /// Лёгкая отдача на нажатие плитки; выключенная плитка не вибрирует.
   static VoidCallback? _withHaptic(VoidCallback? onTap) => onTap == null
       ? null
@@ -142,21 +189,7 @@ class HomeGridTile extends StatelessWidget {
             // Отметка всегда справа, а не на новой строке под названием.
             child: Row(
               children: [
-                Expanded(
-                  // Название всегда в одну строку: если половины ширины
-                  // мало, оно чуть уменьшается, а не переносится. Цвет
-                  // текста как у приветствия, а не цвет плитки.
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      softWrap: false,
-                      style: AppTheme.cardTitleStyle(context),
-                    ),
-                  ),
-                ),
+                Expanded(child: _title(context)),
                 if (titleTrailing case final trailing?) ...[
                   const SizedBox(width: 6),
                   // Правая часть не шире потолка: при крупном тексте на

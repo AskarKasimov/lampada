@@ -236,4 +236,38 @@ void main() {
       );
     },
   );
+
+  test(
+    'план книги хранит прогресс под своим ключом и своим числом глав',
+    () async {
+      final prefs = await prefsWith();
+      final plan = PrefsCourseProgressRepository(
+        prefs,
+        key: 'reading_plan_progress_v1:zakon-bozhij-1',
+        topicCount: 19,
+      );
+
+      await plan.saveCurrentTopic(40, page: 1);
+      await plan.completeTopic(3);
+
+      // Номер за пределами плана прижимается к его последней главе.
+      expect(valueOf(await plan.currentTopic()), 19);
+      expect((await plan.completedTopics() as Success<Set<int>>).value, {3});
+      expect(prefs.getString('course_progress_v4'), isNull);
+      expect(valueOf(await repo(prefs).currentTopic()), 1);
+    },
+  );
+
+  test('глава за пределами плана в сохранённом прогрессе — ошибка', () async {
+    final plan = PrefsCourseProgressRepository(
+      await prefsWith({
+        'flutter.reading_plan_progress_v1:zakon-bozhij-1':
+            '{"completedTopics":[20]}',
+      }),
+      key: 'reading_plan_progress_v1:zakon-bozhij-1',
+      topicCount: 19,
+    );
+
+    expect(await plan.completedTopics(), isA<Failure<Set<int>>>());
+  });
 }

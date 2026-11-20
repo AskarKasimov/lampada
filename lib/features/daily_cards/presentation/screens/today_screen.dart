@@ -26,7 +26,9 @@ import '../../domain/entities/day_card.dart';
 import '../../domain/entities/day_memory.dart';
 import '../../domain/entities/day_progress.dart';
 import '../../domain/entities/day_section.dart';
+import '../../domain/entities/reading_plan.dart';
 import '../../domain/entities/today_cards.dart';
+import '../../domain/reading_plans.dart';
 import '../providers/day_content_provider.dart';
 import '../providers/providers.dart';
 import '../widgets/course_progress_header.dart';
@@ -34,6 +36,7 @@ import '../widgets/day_memory_tile.dart';
 import '../widgets/day_wisdom_tile.dart';
 import '../widgets/home_header.dart';
 import '../widgets/home_section_header.dart';
+import '../widgets/reading_plan_tile.dart';
 import '../widgets/streak_sheet.dart';
 import '../widgets/today_offline_view.dart';
 import 'course_reader_route.dart';
@@ -235,6 +238,7 @@ class _DayContent extends ConsumerWidget {
             ),
             _plansHeader,
             const _CourseHomeSection(),
+            const _BookPlansHomeSection(),
           ],
         ),
       );
@@ -254,6 +258,7 @@ class _DayContent extends ConsumerWidget {
           VerseOfDaySection(date: date),
           _plansHeader,
           const _CourseHomeSection(),
+          const _BookPlansHomeSection(),
         ],
       ),
     );
@@ -507,6 +512,7 @@ class _DayBlocksState extends ConsumerState<_DayBlocks> {
           ),
         _plansHeader,
         const _CourseHomeSection(),
+        const _BookPlansHomeSection(),
       ],
     );
     return RefreshIndicator(
@@ -592,6 +598,69 @@ class _CourseHomeSection extends ConsumerWidget {
                 ],
               ),
             ),
+    );
+  }
+}
+
+/// Планы по книгам под курсом. Плитке хватает места чтения из хранилища и
+/// оглавления, поэтому главная не ходит за текстом глав в сеть.
+class _BookPlansHomeSection extends StatelessWidget {
+  const _BookPlansHomeSection();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final plan in zakonBozhijPlans) _BookPlanHomeTile(plan: plan),
+    ],
+  );
+}
+
+class _BookPlanHomeTile extends ConsumerStatefulWidget {
+  const _BookPlanHomeTile({required this.plan});
+
+  final ReadingPlan plan;
+
+  @override
+  ConsumerState<_BookPlanHomeTile> createState() => _BookPlanHomeTileState();
+}
+
+class _BookPlanHomeTileState extends ConsumerState<_BookPlanHomeTile> {
+  bool _opening = false;
+
+  Future<void> _open() async {
+    // Повторное нажатие, пока глава грузится, второй читалки не открывает.
+    if (_opening) return;
+    setState(() => _opening = true);
+    try {
+      await openPlanReader(
+        context,
+        ref,
+        widget.plan,
+        // Ожидание только до открытия читалки, а не всё время чтения.
+        onReaderOpening: () {
+          if (mounted) setState(() => _opening = false);
+        },
+      );
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final id = widget.plan.id;
+    return ReadingPlanTile(
+      plan: widget.plan,
+      // Пока место чтения не прочитано, плитка обещает начало плана.
+      topicNumber: ref.watch(planTopicNumberProvider(id)).value ?? 1,
+      completedTopicCount: ref
+          .watch(completedPlanTopicsProvider(id))
+          .value
+          ?.length,
+      isUnread: !(ref.watch(planReadTodayProvider(id)).value ?? false),
+      isOpening: _opening,
+      onTap: () => unawaited(_open()),
     );
   }
 }
