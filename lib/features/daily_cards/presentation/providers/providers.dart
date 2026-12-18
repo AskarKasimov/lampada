@@ -18,7 +18,6 @@ import '../../data/repositories/prefs_course_hint_repository.dart';
 import '../../data/repositories/prefs_course_progress_repository.dart';
 import '../../data/repositories/prefs_day_progress_repository.dart';
 import '../../data/repositories/prefs_day_wisdom_position_repository.dart';
-import '../../data/repositories/prefs_plan_read_day_repository.dart';
 import '../../data/repositories/prefs_streak_hint_repository.dart';
 import '../../data/repositories/prefs_wisdom_hint_repository.dart';
 import '../../domain/entities/day_card.dart';
@@ -33,7 +32,6 @@ import '../../domain/repositories/course_progress_repository.dart';
 import '../../domain/repositories/day_cards_repository.dart';
 import '../../domain/repositories/day_progress_repository.dart';
 import '../../domain/repositories/day_wisdom_position_repository.dart';
-import '../../domain/repositories/plan_read_day_repository.dart';
 import '../../domain/repositories/streak_hint_repository.dart';
 import '../../domain/repositories/wisdom_hint_repository.dart';
 import '../../domain/usecases/complete_book_chapter.dart';
@@ -48,7 +46,6 @@ import '../../domain/usecases/get_course_topic.dart';
 import '../../domain/usecases/get_plan_topic.dart';
 import '../../domain/usecases/get_today_cards.dart';
 import '../../domain/usecases/has_started_course.dart';
-import '../../domain/usecases/is_plan_read_on.dart';
 import '../../domain/usecases/light_day_lamp.dart';
 import '../../domain/usecases/load_day_progress.dart';
 import '../../domain/usecases/load_day_wisdom_position.dart';
@@ -288,10 +285,6 @@ final bookChapterRepositoryProvider = Provider<BookChapterRepository>(
   ),
 );
 
-final planReadDayRepositoryProvider = Provider<PlanReadDayRepository>(
-  (ref) => PrefsPlanReadDayRepository(ref.watch(sharedPreferencesProvider)),
-);
-
 final planProgressRepositoryProvider =
     Provider.family<CourseProgressRepository, String>(
       (ref, planId) => planId == basicsPlanId
@@ -400,28 +393,10 @@ final completePlanTopicProvider = Provider.family<CompletePlanTopic, String>(
       ? ref.watch(completeCourseTopicProvider)
       : CompleteBookChapter(
           ref.watch(planProgressRepositoryProvider(planId)),
-          ref.watch(planReadDayRepositoryProvider),
           ref.watch(dayProgressRepositoryProvider),
           _planById(planId),
         ),
 );
-
-final isPlanReadOnProvider = Provider<IsPlanReadOn>(
-  (ref) => IsPlanReadOn(ref.watch(planReadDayRepositoryProvider)),
-);
-
-/// Дочитана ли сегодня глава плана книги. У «Основ веры» это отметка темы
-/// в прогрессе дня, её главная читает из [dayProgressProvider].
-final planReadTodayProvider = FutureProvider.family<bool, String>((
-  ref,
-  planId,
-) async {
-  final result = await ref.watch(isPlanReadOnProvider)(planId, DateTime.now());
-  return switch (result) {
-    Success(value: final read) => read,
-    Failure(failure: final failure) => throw failure,
-  };
-});
 
 /// Сбрасывает загруженную тему для повторной загрузки. У курса семейство
 /// плана лишь читает [courseTopicByNumberProvider] и без его сброса отдало бы
@@ -450,7 +425,6 @@ void invalidatePlanProgress(
   invalidate(planTopicNumberProvider(planId));
   invalidate(completedPlanTopicsProvider(planId));
   invalidate(hasStartedPlanProvider(planId));
-  invalidate(planReadTodayProvider(planId));
 }
 
 /// Прогресс дня: экраны вызывают markRead, репозиторий напрямую не трогают.

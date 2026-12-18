@@ -251,6 +251,7 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
             AnalyticsEvent.contentLoadFailed(
               content: _loadedContent,
               kind: failureKindOf(error),
+              plan: _isCourse ? null : _plan.id,
             ),
           );
       setState(() {
@@ -285,7 +286,14 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
     }
     ref
         .read(analyticsProvider)
-        .log(AnalyticsEvent.courseInfoOpened(CourseInfoScreen.contents));
+        .log(
+          _isCourse
+              ? AnalyticsEvent.courseInfoOpened(CourseInfoScreen.contents)
+              : AnalyticsEvent.readingPlanContentsOpened(
+                  plan: _plan.id,
+                  topic: currentTopic,
+                ),
+        );
     final completed = {
       ...?ref.read(completedPlanTopicsProvider(_plan.id)).value,
       ..._completed,
@@ -297,7 +305,19 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
       completed: completed,
       title: _plan.title,
       unit: _plan.unit,
+      screen: _isCourse ? AppScreen.courseContents : AppScreen.planContents,
     );
+    if (selected != null && !_isCourse) {
+      ref
+          .read(analyticsProvider)
+          .log(
+            AnalyticsEvent.readingPlanTopicSelected(
+              plan: _plan.id,
+              topic: selected,
+              fromTopic: currentTopic,
+            ),
+          );
+    }
     if (selected != null && mounted) unawaited(_jumpToTopic(selected));
   }
 
@@ -337,6 +357,7 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
             AnalyticsEvent.contentLoadFailed(
               content: _loadedContent,
               kind: failureKindOf(error),
+              plan: _isCourse ? null : _plan.id,
             ),
           );
       setState(() => _loading = false);
@@ -487,6 +508,18 @@ class _CourseReaderScreenState extends ConsumerState<CourseReaderScreen> {
   Future<void> _dismiss() async {
     if (_isDismissing) return;
     setState(() => _isDismissing = true);
+    if (!_isCourse) {
+      ref
+          .read(analyticsProvider)
+          .log(
+            AnalyticsEvent.readingPlanClosed(
+              plan: _plan.id,
+              topic: planTopicNumberOf(_visible.topic.id),
+              // Дочитанные за этот заход, включая восстановленные после сбоя.
+              topicsCompleted: _completed.length,
+            ),
+          );
+    }
     await _pendingSave;
     await _pendingCompletion;
     if (!mounted) return;

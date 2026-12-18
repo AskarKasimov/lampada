@@ -80,6 +80,60 @@ void main() {
     });
   });
 
+  test('оглавление, выбор главы и выход из плана передают план', () {
+    expect(
+      AnalyticsEvent.readingPlanContentsOpened(
+        plan: 'zakon-bozhij-3',
+        topic: 7,
+      ).params,
+      {'plan': 'zakon_bozhij_3', 'topic': 7},
+    );
+    final selected = AnalyticsEvent.readingPlanTopicSelected(
+      plan: 'zakon-bozhij-3',
+      topic: 12,
+      fromTopic: 7,
+    );
+    expect(selected.name, 'reading_plan_topic_selected');
+    expect(selected.params, {
+      'plan': 'zakon_bozhij_3',
+      'topic': 12,
+      'from_topic': 7,
+    });
+    final closed = AnalyticsEvent.readingPlanClosed(
+      plan: 'zakon-bozhij-3',
+      topic: 8,
+      topicsCompleted: 1,
+    );
+    expect(closed.name, 'reading_plan_closed');
+    expect(closed.params, {
+      'plan': 'zakon_bozhij_3',
+      'topic': 8,
+      'topics_completed': 1,
+    });
+    expect(
+      AnalyticsEvent.readingPlansScrolled().name,
+      'reading_plans_scrolled',
+    );
+  });
+
+  test('сбой загрузки главы называет план, у прочего контента плана нет', () {
+    expect(
+      AnalyticsEvent.contentLoadFailed(
+        content: LoadedContent.planChapter,
+        kind: 'network',
+        plan: 'zakon-bozhij-2',
+      ).params,
+      {'content': 'plan_chapter', 'kind': 'network', 'plan': 'zakon_bozhij_2'},
+    );
+    expect(
+      AnalyticsEvent.contentLoadFailed(
+        content: LoadedContent.day,
+        kind: 'network',
+      ).params,
+      {'content': 'day', 'kind': 'network'},
+    );
+  });
+
   test('имена всех событий в snake_case', () {
     final samples = [
       AnalyticsEvent.onboardingStepViewed(OnboardingStep.reader),

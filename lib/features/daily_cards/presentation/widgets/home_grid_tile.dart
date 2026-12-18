@@ -3,7 +3,6 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/entities/day_card.dart';
 import '../theme/card_type_style.dart';
@@ -22,18 +21,14 @@ class HomeGridTile extends StatelessWidget {
     required this.background,
     this.titleTrailing,
     this.minimumHeight = minHeight,
-    this.caption,
     this.wrapTitle = false,
     super.key,
   });
 
   final String title;
 
-  /// Мелкая подпись над названием: у плана по книге — название книги.
-  final String? caption;
-
-  /// Длинное название переносится на вторую строку, а не уменьшается до
-  /// нечитаемого кегля. Плиткам дня в половину ширины перенос не нужен.
+  /// Длинное название переносится до трёх строк, а не уменьшается до
+  /// нечитаемого кегля. Названиям плиток дня перенос не нужен.
   final bool wrapTitle;
 
   /// Цвета плитки берутся из стиля этого типа карточки.
@@ -124,10 +119,10 @@ class HomeGridTile extends StatelessWidget {
   Widget _title(BuildContext context) {
     // Цвет текста как у приветствия, а не цвет плитки.
     final style = AppTheme.cardTitleStyle(context);
-    final Widget title = wrapTitle
+    return wrapTitle
         ? Text(
-            this.title,
-            maxLines: 2,
+            title,
+            maxLines: 3,
             overflow: TextOverflow.ellipsis,
             style: style,
           )
@@ -136,26 +131,8 @@ class HomeGridTile extends StatelessWidget {
         : FittedBox(
             fit: BoxFit.scaleDown,
             alignment: AlignmentDirectional.centerStart,
-            child: Text(this.title, maxLines: 1, softWrap: false, style: style),
+            child: Text(title, maxLines: 1, softWrap: false, style: style),
           );
-    final caption = this.caption;
-    if (caption == null) return title;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          caption,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTheme.cardCaptionStyle(
-            context,
-          ).copyWith(color: AppColorsExtension.of(context).ink),
-        ),
-        const SizedBox(height: 2),
-        title,
-      ],
-    );
   }
 
   /// Лёгкая отдача на нажатие плитки; выключенная плитка не вибрирует.

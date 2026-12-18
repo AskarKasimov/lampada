@@ -129,6 +129,40 @@ class AnalyticsEvent {
   });
   factory AnalyticsEvent.readingPlanFinished(String plan) =>
       AnalyticsEvent._('reading_plan_finished', {'plan': _snakePlan(plan)});
+  factory AnalyticsEvent.readingPlanContentsOpened({
+    required String plan,
+    required int topic,
+  }) => AnalyticsEvent._('reading_plan_contents_opened', {
+    'plan': _snakePlan(plan),
+    'topic': topic,
+  });
+
+  /// Переход к главе из оглавления: [fromTopic] — глава, с которой ушли.
+  factory AnalyticsEvent.readingPlanTopicSelected({
+    required String plan,
+    required int topic,
+    required int fromTopic,
+  }) => AnalyticsEvent._('reading_plan_topic_selected', {
+    'plan': _snakePlan(plan),
+    'topic': topic,
+    'from_topic': fromTopic,
+  });
+
+  /// Выход из читалки плана: [topic] — глава, на которой остановились,
+  /// [topicsCompleted] — сколько глав дочитано за этот заход.
+  factory AnalyticsEvent.readingPlanClosed({
+    required String plan,
+    required int topic,
+    required int topicsCompleted,
+  }) => AnalyticsEvent._('reading_plan_closed', {
+    'plan': _snakePlan(plan),
+    'topic': topic,
+    'topics_completed': topicsCompleted,
+  });
+
+  /// Ряд планов на главной пролистали: одно событие за показ главной.
+  factory AnalyticsEvent.readingPlansScrolled() =>
+      AnalyticsEvent._('reading_plans_scrolled');
 
   // Память дня.
   factory AnalyticsEvent.storyOpened({
@@ -256,12 +290,15 @@ class AnalyticsEvent {
       AnalyticsEvent._('theme_changed', {'theme': theme});
 
   // Ошибки контента.
+  /// [plan] — у главы плана по книге: какой план не загрузился.
   factory AnalyticsEvent.contentLoadFailed({
     required LoadedContent content,
     required String kind,
+    String? plan,
   }) => AnalyticsEvent._('content_load_failed', {
     'content': content,
     'kind': kind,
+    if (plan != null) 'plan': _snakePlan(plan),
   });
   factory AnalyticsEvent.contentRetryTapped(LoadedContent content) =>
       AnalyticsEvent._('content_retry_tapped', {'content': content});
@@ -317,6 +354,7 @@ enum AppScreen {
   planReader,
   courseDetail,
   courseContents,
+  planContents,
   fullText,
   lampLit,
   streak,

@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lampada/core/result/result.dart';
 import 'package:lampada/features/daily_cards/data/repositories/prefs_course_progress_repository.dart';
 import 'package:lampada/features/daily_cards/data/repositories/prefs_day_progress_repository.dart';
-import 'package:lampada/features/daily_cards/data/repositories/prefs_plan_read_day_repository.dart';
 import 'package:lampada/features/daily_cards/domain/entities/day_card.dart';
 import 'package:lampada/features/daily_cards/domain/entities/day_progress.dart';
 import 'package:lampada/features/daily_cards/domain/reading_plans.dart';
@@ -24,7 +23,6 @@ void main() {
 
   CompleteBookChapter complete() => CompleteBookChapter(
     progress(),
-    PrefsPlanReadDayRepository(prefs),
     PrefsDayProgressRepository(prefs, clock: () => now),
     plan,
     clock: () => now,
@@ -35,8 +33,7 @@ void main() {
     prefs = await SharedPreferences.getInstance();
   });
 
-  test('глава засчитывается в плане, отмечает день плана и зажигает '
-      'лампаду', () async {
+  test('глава засчитывается в плане и зажигает лампаду', () async {
     final result = await complete()(2);
 
     final day = (result as Success<DayProgress>).value;
@@ -46,12 +43,6 @@ void main() {
     expect((await progress().completedTopics() as Success<Set<int>>).value, {
       2,
     });
-    expect(
-      (await PrefsPlanReadDayRepository(prefs).lastReadDay(plan.id)
-              as Success<DateTime?>)
-          .value,
-      DateTime(2026, 11, 20),
-    );
   });
 
   test('прогресс курса «Основы веры» глава книги не трогает', () async {

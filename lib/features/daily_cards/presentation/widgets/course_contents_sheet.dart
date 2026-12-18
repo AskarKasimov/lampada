@@ -21,6 +21,7 @@ Future<int?> showCourseContentsSheet(
   required Set<int> completed,
   String title = 'Основы веры',
   String unit = 'Тема',
+  AppScreen screen = AppScreen.courseContents,
 }) => showModalBottomSheet<int>(
   context: context,
   // Читалка открыта во вкладке со своим навигатором; без корневого
@@ -41,6 +42,7 @@ Future<int?> showCourseContentsSheet(
       completed: completed,
       title: title,
       unit: unit,
+      screen: screen,
     ),
   ),
 );
@@ -52,6 +54,7 @@ class CourseContentsSheet extends StatefulWidget {
     required this.completed,
     this.title = 'Основы веры',
     this.unit = 'Тема',
+    this.screen = AppScreen.courseContents,
     super.key,
   });
 
@@ -65,6 +68,9 @@ class CourseContentsSheet extends StatefulWidget {
 
   /// Единица плана для скринридера: «Тема» у курса, «Глава» у книги.
   final String unit;
+
+  /// Экран для `app_backgrounded`: оглавление курса или плана по книге.
+  final AppScreen screen;
 
   @override
   State<CourseContentsSheet> createState() => _CourseContentsSheetState();
@@ -87,10 +93,8 @@ class _CourseContentsSheetState extends State<CourseContentsSheet> {
   static const _titleSize = 16.0;
 
   @override
-  Widget build(BuildContext context) => AnalyticsScreen(
-    screen: AppScreen.courseContents,
-    child: _buildScreen(context),
-  );
+  Widget build(BuildContext context) =>
+      AnalyticsScreen(screen: widget.screen, child: _buildScreen(context));
 
   Widget _buildScreen(BuildContext context) {
     final colors = AppColorsExtension.of(context);

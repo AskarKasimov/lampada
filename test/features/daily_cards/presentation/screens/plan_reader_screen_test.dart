@@ -94,7 +94,12 @@ void main() {
     title: plan.topicTitles[number - 1],
   );
 
-  Future<void> pumpReader(WidgetTester tester, {int topic = 2}) async {
+  Future<void> pumpReader(
+    WidgetTester tester, {
+    int topic = 2,
+    bool fromHome = false,
+  }) async {
+    final reader = CourseReaderScreen(currentTopic: chapter(topic), plan: plan);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -108,11 +113,28 @@ void main() {
         ],
         child: MaterialApp(
           theme: AppTheme.light,
-          home: CourseReaderScreen(currentTopic: chapter(topic), plan: plan),
+          // С главной читалка выезжает поверх, как модальный экран.
+          home: fromHome
+              ? Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        fullscreenDialog: true,
+                        builder: (_) => reader,
+                      ),
+                    ),
+                    child: const Text('Открыть план'),
+                  ),
+                )
+              : reader,
         ),
       ),
     );
     await tester.pumpAndSettle();
+    if (fromHome) {
+      await tester.tap(find.text('Открыть план'));
+      await tester.pumpAndSettle();
+    }
   }
 
   testWidgets('плашка называет книгу и главу, справки курса нет', (
@@ -183,5 +205,55 @@ void main() {
         jsonDecode(prefs.getString('reading_plan_progress_v1:${plan.id}')!)
             as Map<String, dynamic>;
     expect(stored['topic'], 3);
+  });
+
+  testWidgets('оглавление и выбор главы пишут события плана, а не курса', (
+    tester,
+  ) async {
+    await pumpReader(tester);
+
+    await tester.tap(find.byType(ContentsPillButton));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(CourseContentsSheet),
+        matching: find.text('Свойства Божии'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(analytics.single('reading_plan_contents_opened'), {
+      'plan': 'zakon_bozhij_1',
+      'topic': 2,
+    });
+    expect(analytics.single('reading_plan_topic_selected'), {
+      'plan': 'zakon_bozhij_1',
+      'topic': 3,
+      'from_topic': 2,
+    });
+    expect(
+      analytics.events.where((e) => e.name == 'course_info_opened'),
+      isEmpty,
+    );
+  });
+
+  testWidgets('выход из плана сообщает главу и число дочитанных за заход', (
+    tester,
+  ) async {
+    // Лампада уже горит: итог первого зажжения не накрывает читалку.
+    days.visited.add(dateKey(DateTime.now()));
+    await pumpReader(tester, fromHome: true);
+    await tester.drag(find.byType(PageView), const Offset(0, -500));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Закрыть'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CourseReaderScreen), findsNothing);
+    expect(analytics.single('reading_plan_closed'), {
+      'plan': 'zakon_bozhij_1',
+      'topic': 3,
+      'topics_completed': 1,
+    });
   });
 }

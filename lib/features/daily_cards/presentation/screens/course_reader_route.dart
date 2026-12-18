@@ -30,6 +30,7 @@ Future<void> openPlanReader(
 }) async {
   final isCourse = plan.id == basicsPlanId;
   DayCard? currentTopic;
+  Object? loadError;
   try {
     // Тему курса главная уже загрузила. Главу книги грузим только сейчас:
     // плитке плана хватает оглавления.
@@ -41,11 +42,24 @@ Future<void> openPlanReader(
               topic: await ref.read(planTopicNumberProvider(plan.id).future),
             )).future,
           );
-  } on Object {
+  } on Object catch (error) {
     currentTopic = null;
+    loadError = error;
   }
   if (!context.mounted) return;
   if (currentTopic == null) {
+    if (!isCourse) {
+      // Без этого события сбой на главной не виден: читалка не открылась.
+      ref
+          .read(analyticsProvider)
+          .log(
+            AnalyticsEvent.contentLoadFailed(
+              content: LoadedContent.planChapter,
+              kind: failureKindOf(loadError),
+              plan: plan.id,
+            ),
+          );
+    }
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(
