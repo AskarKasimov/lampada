@@ -14,6 +14,7 @@ import '../../../../core/navigation/bottom_up_modal_route.dart';
 import '../../../../core/result/result.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../bible/presentation/providers/providers.dart'
     show verseOfDayProvider;
 import '../../../bible/presentation/widgets/verse_of_day_card.dart';
@@ -26,7 +27,9 @@ import '../../domain/entities/day_card.dart';
 import '../../domain/entities/day_memory.dart';
 import '../../domain/entities/day_progress.dart';
 import '../../domain/entities/day_section.dart';
+import '../../domain/entities/reading_plan.dart';
 import '../../domain/entities/today_cards.dart';
+import '../../domain/reading_plans.dart';
 import '../providers/day_content_provider.dart';
 import '../providers/providers.dart';
 import '../widgets/course_progress_header.dart';
@@ -34,6 +37,7 @@ import '../widgets/day_memory_tile.dart';
 import '../widgets/day_wisdom_tile.dart';
 import '../widgets/home_header.dart';
 import '../widgets/home_section_header.dart';
+import '../widgets/reading_plan_tile.dart';
 import '../widgets/streak_sheet.dart';
 import '../widgets/today_offline_view.dart';
 import 'course_reader_route.dart';
@@ -235,6 +239,7 @@ class _DayContent extends ConsumerWidget {
             ),
             _plansHeader,
             const _CourseHomeSection(),
+            const _BookPlansHomeSection(),
           ],
         ),
       );
@@ -254,6 +259,7 @@ class _DayContent extends ConsumerWidget {
           VerseOfDaySection(date: date),
           _plansHeader,
           const _CourseHomeSection(),
+          const _BookPlansHomeSection(),
         ],
       ),
     );
@@ -507,6 +513,7 @@ class _DayBlocksState extends ConsumerState<_DayBlocks> {
           ),
         _plansHeader,
         const _CourseHomeSection(),
+        const _BookPlansHomeSection(),
       ],
     );
     return RefreshIndicator(
@@ -592,6 +599,126 @@ class _CourseHomeSection extends ConsumerWidget {
                 ],
               ),
             ),
+    );
+  }
+}
+
+/// Планы по книгам под курсом: заголовок книги и ряд карточек частей с
+/// горизонтальной прокруткой. Карточке хватает места чтения из хранилища и
+/// оглавления, поэтому главная не ходит за текстом глав в сеть.
+class _BookPlansHomeSection extends ConsumerStatefulWidget {
+  const _BookPlansHomeSection();
+
+  @override
+  ConsumerState<_BookPlansHomeSection> createState() =>
+      _BookPlansHomeSectionState();
+}
+
+class _BookPlansHomeSectionState extends ConsumerState<_BookPlansHomeSection> {
+  bool _scrollLogged = false;
+
+  /// Видно ли юзеру, что ряд листается: достаточно первой прокрутки
+  /// пальцем за показ главной.
+  bool _onScroll(ScrollUpdateNotification notification) {
+    if (!_scrollLogged && notification.dragDetails != null) {
+      _scrollLogged = true;
+      ref.read(analyticsProvider).log(AnalyticsEvent.readingPlansScrolled());
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final spacing = AppSpacing.of(context);
+    final gutter = spacing.horizontal;
+    final cardWidth = ReadingPlanTile.widthFor(
+      MediaQuery.sizeOf(context).width,
+      inset: spacing.screenInset,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Книга названа один раз над рядом, а не в стекле каждой карточки.
+        // Кегль между названиями карточек (19) и «Планами» (26): это
+        // подраздел, и рядом с «Планами» название карточки казалось мелким.
+        Padding(
+          padding: gutter + const EdgeInsets.only(top: 16),
+          child: Text(
+            'Закон Божий',
+            style: AppTheme.headingStyle(context, fontSize: 22),
+          ),
+        ),
+        NotificationListener<ScrollUpdateNotification>(
+          onNotification: _onScroll,
+          // Все пять карточек строятся сразу: ряд короткий. Без обрезки
+          // края тень карточек не срезается, а ряд и так упирается в края
+          // экрана.
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            padding: gutter + const EdgeInsets.symmetric(vertical: 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: ReadingPlanTile.spacing,
+              children: [
+                for (final plan in zakonBozhijPlans)
+                  _BookPlanHomeTile(plan: plan, width: cardWidth),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _BookPlanHomeTile extends ConsumerStatefulWidget {
+  const _BookPlanHomeTile({required this.plan, required this.width});
+
+  final ReadingPlan plan;
+  final double width;
+
+  @override
+  ConsumerState<_BookPlanHomeTile> createState() => _BookPlanHomeTileState();
+}
+
+class _BookPlanHomeTileState extends ConsumerState<_BookPlanHomeTile> {
+  bool _opening = false;
+
+  Future<void> _open() async {
+    // Повторное нажатие, пока глава грузится, второй читалки не открывает.
+    if (_opening) return;
+    setState(() => _opening = true);
+    try {
+      await openPlanReader(
+        context,
+        ref,
+        widget.plan,
+        // Ожидание только до открытия читалки, а не всё время чтения.
+        onReaderOpening: () {
+          if (mounted) setState(() => _opening = false);
+        },
+      );
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final id = widget.plan.id;
+    return ReadingPlanTile(
+      plan: widget.plan,
+      width: widget.width,
+      // Пока место чтения не прочитано, плитка обещает начало плана.
+      topicNumber: ref.watch(planTopicNumberProvider(id)).value ?? 1,
+      completedTopicCount: ref
+          .watch(completedPlanTopicsProvider(id))
+          .value
+          ?.length,
+      isOpening: _opening,
+      onTap: () => unawaited(_open()),
     );
   }
 }

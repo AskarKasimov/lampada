@@ -1,5 +1,5 @@
 version: 1
-locales: [ru]
+locales: [ru, ru-saints, ru-gospel]
 formats:
   - id: app-store-6-9
     label: App Store · 6.9"

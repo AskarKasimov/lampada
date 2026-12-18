@@ -6,6 +6,7 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
 import '../../../../core/azbyka/azbyka_interpretations.dart';
+import '../../../../core/bible/synodal_text.dart';
 import '../../../../core/log/net_log.dart';
 import '../../../../core/network/remote_fetch_exception.dart';
 import '../../../../core/result/result.dart';
@@ -61,15 +62,19 @@ abstract interface class ReadingRemoteDatasource {
   Future<DailyReadingDto> fetch(String reference, {required Duration timeout});
 }
 
-/// Загружает отрывок и необязательное толкование со страниц Азбуки.
+/// Отрывок из вшитого Синодального перевода и необязательное толкование
+/// с Азбуки. Раздел azbyka.ru/biblia/ закрыт проверкой браузера, поэтому
+/// по сети идёт только толкование.
 class AzbykaReadingRemoteDatasource implements ReadingRemoteDatasource {
-  AzbykaReadingRemoteDatasource({http.Client? client})
-    : _client = client ?? http.Client();
+  AzbykaReadingRemoteDatasource({SynodalText? text, http.Client? client})
+    : _text = text ?? AssetSynodalText(),
+      _client = client ?? http.Client();
 
+  final SynodalText _text;
   final http.Client _client;
 
   // Толкователь по умолчанию.
-  static const _interpreterSlugs = ['Feofilakt_Bolgarskij'];
+  static const _interpreters = [Interpreter.feofilakt];
 
   // URL использует латинский slug, страницы толкований — русские сокращения.
   static const _russianAbbr = {'Mt': 'Мф', 'Mk': 'Мк', 'Lk': 'Лк', 'Jn': 'Ин'};
@@ -89,35 +94,36 @@ class AzbykaReadingRemoteDatasource implements ReadingRemoteDatasource {
     }
 
     final elapsed = Stopwatch()..start();
-    // `&r` запрашивает синодальный, а не церковнославянский текст.
-    final passageDoc = await _get(
-      Uri.parse('https://azbyka.ru/biblia/?$reference&r'),
-      timeout,
-    );
-
-    final verses = _versesFrom(passageDoc, ref);
+    final verses = await _versesOf(ref);
     if (verses.isEmpty) {
-      netLog('стихи не нашлись на странице отрывка → unknown');
+      netLog('стихов отрывка нет во вшитом тексте → unknown');
       throw RemoteFetchException(
         FailureKind.unknown,
-        const FormatException('на странице отрывка нет стихов'),
+        FormatException('нет стихов отрывка $reference'),
       );
     }
-    netLog('${verses.length} стихов за ${elapsed.elapsedMilliseconds}мс');
 
     // Сбой толкования не должен скрывать само чтение.
     var withInterpretations = verses;
     String? author;
-    final link = AzbykaInterpretations.interpreterLink(
-      passageDoc,
-      _interpreterSlugs,
-    );
-    if (link != null) {
+    final abbr = _russianAbbr[ref.book];
+    final page = abbr == null
+        ? null
+        : AzbykaInterpretations.pageFor(
+            ref.book,
+            ref.fromChapter,
+            _interpreters,
+          );
+    if (abbr != null && page != null) {
       final left = timeout - elapsed.elapsed;
       if (left > const Duration(milliseconds: 500)) {
         try {
-          final doc = await _get(Uri.parse(link.href), left);
-          final byVerse = _interpretationsByVerse(doc, ref);
+          final byVerse = AzbykaInterpretations.byVerse(
+            await _get(page.uri, left),
+            book: ref.book,
+            chapter: ref.fromChapter,
+            abbreviation: abbr,
+          );
           netLog('толкований по стихам: ${byVerse.length}');
           withInterpretations = [
             for (final v in verses)
@@ -128,7 +134,7 @@ class AzbykaReadingRemoteDatasource implements ReadingRemoteDatasource {
                       interpretationRange: byVerse[v.number]!.range,
                     ),
           ];
-          author = link.author;
+          author = page.author;
         } on Exception catch (e) {
           netLog('толкование не загрузилось, отдаём чтение без него: $e');
         }
@@ -142,6 +148,28 @@ class AzbykaReadingRemoteDatasource implements ReadingRemoteDatasource {
       verses: withInterpretations,
       interpretationAuthor: author,
     );
+  }
+
+  /// Стихи диапазона из глав отрывка; главы нет во вшитом тексте — её
+  /// стихи просто не попадают в результат.
+  Future<List<VerseDto>> _versesOf(PassageRef ref) async {
+    final result = <VerseDto>[];
+    for (var chapter = ref.fromChapter; chapter <= ref.toChapter; chapter++) {
+      final List<SynodalVerse> verses;
+      try {
+        verses = await _text.chapter(ref.book, chapter);
+      } on Object catch (e) {
+        netLog('глава ${ref.book}.$chapter не прочиталась: $e');
+        continue;
+      }
+      for (final verse in verses) {
+        if (!ref.contains(chapter, verse.number)) continue;
+        result.add(
+          VerseDto(number: verse.number, chapter: chapter, text: verse.text),
+        );
+      }
+    }
+    return result;
   }
 
   Future<Document> _get(Uri uri, Duration timeout) async {
@@ -163,56 +191,6 @@ class AzbykaReadingRemoteDatasource implements ReadingRemoteDatasource {
       );
     }
     return html_parser.parse(response.body);
-  }
-
-  /// Страница отдаёт главу целиком — отбираем стихи запрошенного диапазона.
-  static List<VerseDto> _versesFrom(Document doc, PassageRef ref) {
-    final result = <VerseDto>[];
-    for (final el in doc.querySelectorAll('div.verse.lang-r[data-verse]')) {
-      final parsed = _numbersOf(el);
-      if (parsed == null) continue;
-      final (chapter, number) = parsed;
-      if (!ref.contains(chapter, number)) continue;
-
-      // Богослужебная пометка зачала не входит в текст стиха.
-      el.querySelectorAll('.zachala').forEach((e) => e.remove());
-      el.querySelectorAll('.checkbox').forEach((e) => e.remove());
-
-      final text = el.text
-          .replaceAll(RegExp(r'\s+'), ' ')
-          .replaceFirst(RegExp(r'^\s*\[\s*\]\s*'), '')
-          .trim();
-      if (text.isEmpty) continue;
-      result.add(VerseDto(number: number, chapter: chapter, text: text));
-    }
-    result.sort(
-      (a, b) => a.chapter == b.chapter
-          ? a.number.compareTo(b.number)
-          : a.chapter.compareTo(b.chapter),
-    );
-    return result;
-  }
-
-  /// `data-verse="Jn.10:1"` → (10, 1).
-  static (int, int)? _numbersOf(Element el) {
-    final raw = el.attributes['data-verse'] ?? '';
-    final m = RegExp(r'\.(\d+):(\d+)$').firstMatch(raw);
-    if (m == null) return null;
-    return (int.parse(m.group(1)!), int.parse(m.group(2)!));
-  }
-
-  static Map<int, AzbykaInterpretation> _interpretationsByVerse(
-    Document doc,
-    PassageRef ref,
-  ) {
-    final abbr = _russianAbbr[ref.book];
-    if (abbr == null) return const {};
-    return AzbykaInterpretations.byVerse(
-      doc,
-      book: ref.book,
-      chapter: ref.fromChapter,
-      abbreviation: abbr,
-    );
   }
 
   // Преобразует URL-формат ссылки в подпись для интерфейса.

@@ -12,13 +12,16 @@ import '../../../../core/theme/app_theme.dart';
 import '../../domain/entities/day_card.dart';
 import '../theme/card_type_style.dart';
 
-/// Оглавление курса «Основы веры»: все темы по порядку. Возвращает номер
+/// Оглавление плана чтения: все темы по порядку. Возвращает номер
 /// выбранной темы или null, если шторку закрыли.
 Future<int?> showCourseContentsSheet(
   BuildContext context, {
   required List<String> titles,
   required int currentTopic,
   required Set<int> completed,
+  String title = 'Основы веры',
+  String unit = 'Тема',
+  AppScreen screen = AppScreen.courseContents,
 }) => showModalBottomSheet<int>(
   context: context,
   // Читалка открыта во вкладке со своим навигатором; без корневого
@@ -37,6 +40,9 @@ Future<int?> showCourseContentsSheet(
       titles: titles,
       currentTopic: currentTopic,
       completed: completed,
+      title: title,
+      unit: unit,
+      screen: screen,
     ),
   ),
 );
@@ -46,6 +52,9 @@ class CourseContentsSheet extends StatefulWidget {
     required this.titles,
     required this.currentTopic,
     required this.completed,
+    this.title = 'Основы веры',
+    this.unit = 'Тема',
+    this.screen = AppScreen.courseContents,
     super.key,
   });
 
@@ -53,6 +62,15 @@ class CourseContentsSheet extends StatefulWidget {
   final List<String> titles;
   final int currentTopic;
   final Set<int> completed;
+
+  /// Название плана в шапке шторки.
+  final String title;
+
+  /// Единица плана для скринридера: «Тема» у курса, «Глава» у книги.
+  final String unit;
+
+  /// Экран для `app_backgrounded`: оглавление курса или плана по книге.
+  final AppScreen screen;
 
   @override
   State<CourseContentsSheet> createState() => _CourseContentsSheetState();
@@ -75,10 +93,8 @@ class _CourseContentsSheetState extends State<CourseContentsSheet> {
   static const _titleSize = 16.0;
 
   @override
-  Widget build(BuildContext context) => AnalyticsScreen(
-    screen: AppScreen.courseContents,
-    child: _buildScreen(context),
-  );
+  Widget build(BuildContext context) =>
+      AnalyticsScreen(screen: widget.screen, child: _buildScreen(context));
 
   Widget _buildScreen(BuildContext context) {
     final colors = AppColorsExtension.of(context);
@@ -93,7 +109,7 @@ class _CourseContentsSheetState extends State<CourseContentsSheet> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Основы веры', style: AppTheme.cardTitleStyle(context)),
+              Text(widget.title, style: AppTheme.cardTitleStyle(context)),
               const SizedBox(height: 3),
               Text(
                 'Пройдено ${widget.completed.length} '
@@ -137,7 +153,8 @@ class _CourseContentsSheetState extends State<CourseContentsSheet> {
                   return Semantics(
                     button: true,
                     excludeSemantics: true,
-                    label: 'Тема $number. ${widget.titles[index]}$state',
+                    label:
+                        '${widget.unit} $number. ${widget.titles[index]}$state',
                     child: InkWell(
                       onTap: () => Navigator.of(context).pop(number),
                       child: Container(

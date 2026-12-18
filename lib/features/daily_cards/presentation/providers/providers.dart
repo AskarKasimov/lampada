@@ -1,6 +1,7 @@
 // Единственное место, где presentation видит data: тут repository → usecase
 // и провайдер прогресса склеиваются в DI-граф.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
 import '../../../../core/analytics/analytics_event.dart';
 import '../../../../core/analytics/analytics_provider.dart';
@@ -9,7 +10,9 @@ import '../../../../core/log/net_log.dart';
 import '../../../../core/network/network_status_provider.dart';
 import '../../../../core/result/result.dart';
 import '../../../../core/storage/shared_preferences_provider.dart';
+import '../../data/datasources/book_chapter_remote_datasource.dart';
 import '../../data/datasources/day_cards_remote_datasource.dart';
+import '../../data/repositories/azbyka_book_chapter_repository.dart';
 import '../../data/repositories/azbyka_day_cards_repository.dart';
 import '../../data/repositories/prefs_course_hint_repository.dart';
 import '../../data/repositories/prefs_course_progress_repository.dart';
@@ -20,7 +23,10 @@ import '../../data/repositories/prefs_wisdom_hint_repository.dart';
 import '../../domain/entities/day_card.dart';
 import '../../domain/entities/day_progress.dart';
 import '../../domain/entities/day_section.dart';
+import '../../domain/entities/reading_plan.dart';
 import '../../domain/entities/today_cards.dart';
+import '../../domain/reading_plans.dart';
+import '../../domain/repositories/book_chapter_repository.dart';
 import '../../domain/repositories/course_hint_repository.dart';
 import '../../domain/repositories/course_progress_repository.dart';
 import '../../domain/repositories/day_cards_repository.dart';
@@ -28,12 +34,16 @@ import '../../domain/repositories/day_progress_repository.dart';
 import '../../domain/repositories/day_wisdom_position_repository.dart';
 import '../../domain/repositories/streak_hint_repository.dart';
 import '../../domain/repositories/wisdom_hint_repository.dart';
+import '../../domain/usecases/complete_book_chapter.dart';
 import '../../domain/usecases/complete_course_topic.dart';
 import '../../domain/usecases/complete_day_wisdom.dart';
+import '../../domain/usecases/complete_plan_topic.dart';
 import '../../domain/usecases/explain_streak_freeze.dart';
+import '../../domain/usecases/get_book_chapter.dart';
 import '../../domain/usecases/get_completed_course_topics.dart';
 import '../../domain/usecases/get_course_page.dart';
 import '../../domain/usecases/get_course_topic.dart';
+import '../../domain/usecases/get_plan_topic.dart';
 import '../../domain/usecases/get_today_cards.dart';
 import '../../domain/usecases/has_started_course.dart';
 import '../../domain/usecases/light_day_lamp.dart';
@@ -257,6 +267,165 @@ final courseTopicByNumberProvider = FutureProvider.family<DayCard, int>(
   // Здесь retry управляется кнопкой конкретной исторической страницы.
   retry: (_, _) => null,
 );
+
+// Планы чтения. Каждый план — семейство по id. Для «Основ веры» семейство
+// лишь читает провайдеры курса выше: их подменяют тесты, а записи и кэш
+// курса остаются прежними.
+
+ReadingPlan _planById(String id) =>
+    readingPlanById(id) ??
+    (throw ArgumentError.value(id, 'planId', 'нет такого плана'));
+
+final bookChapterRepositoryProvider = Provider<BookChapterRepository>(
+  (ref) => AzbykaBookChapterRepository(
+    AzbykaBookChapterRemoteDatasource(
+      bookUrl: AzbykaBookChapterRemoteDatasource.zakonBozhijUrl,
+    ),
+    ref.watch(sharedPreferencesProvider),
+  ),
+);
+
+final planProgressRepositoryProvider =
+    Provider.family<CourseProgressRepository, String>(
+      (ref, planId) => planId == basicsPlanId
+          ? ref.watch(courseProgressRepositoryProvider)
+          : PrefsCourseProgressRepository(
+              ref.watch(sharedPreferencesProvider),
+              key: PrefsCourseProgressRepository.planKey(planId),
+              topicCount: _planById(planId).topicCount,
+            ),
+    );
+
+final getPlanTopicProvider = Provider.family<GetPlanTopic, String>(
+  (ref, planId) => planId == basicsPlanId
+      ? ref.watch(getCourseTopicProvider)
+      : GetBookChapter(
+          ref.watch(planProgressRepositoryProvider(planId)),
+          _planById(planId),
+          ref.watch(bookChapterRepositoryProvider),
+        ),
+);
+
+/// Номер текущей темы плана. Плитке плана книги хватает его и оглавления:
+/// текст главы грузится только при входе в читалку.
+final planTopicNumberProvider = FutureProvider.family<int, String>((
+  ref,
+  planId,
+) async {
+  final result = await ref
+      .watch(getPlanTopicProvider(planId))
+      .currentTopicNumber();
+  return switch (result) {
+    Success(value: final topic) => topic,
+    Failure(failure: final failure) => throw failure,
+  };
+});
+
+typedef PlanTopicRef = ({String planId, int topic});
+
+/// Карточка темы [PlanTopicRef.topic] плана [PlanTopicRef.planId].
+final planTopicByNumberProvider = FutureProvider.family<DayCard, PlanTopicRef>(
+  (ref, key) async {
+    if (key.planId == basicsPlanId) {
+      return ref.watch(courseTopicByNumberProvider(key.topic).future);
+    }
+    final result = await ref
+        .watch(getPlanTopicProvider(key.planId))
+        .forTopic(key.topic);
+    return switch (result) {
+      Success(value: final card) => card,
+      Failure(failure: final f) => () {
+        netLog('глава ${key.topic} плана ${key.planId} не доехала: $f');
+        throw f;
+      }(),
+    };
+  },
+  // Повтор запускает кнопка «Повторить» на странице читалки.
+  retry: (_, _) => null,
+);
+
+final getPlanPageProvider = Provider.family<GetCoursePage, String>(
+  (ref, planId) => planId == basicsPlanId
+      ? ref.watch(getCoursePageProvider)
+      : GetCoursePage(ref.watch(planProgressRepositoryProvider(planId))),
+);
+
+final savePlanTopicProvider = Provider.family<SaveCourseTopic, String>(
+  (ref, planId) => planId == basicsPlanId
+      ? ref.watch(saveCourseTopicProvider)
+      : SaveCourseTopic(ref.watch(planProgressRepositoryProvider(planId))),
+);
+
+final hasStartedPlanProvider = FutureProvider.family<bool, String>((
+  ref,
+  planId,
+) async {
+  if (planId == basicsPlanId) {
+    return ref.watch(hasStartedCourseProvider.future);
+  }
+  final result = await HasStartedCourse(
+    ref.watch(planProgressRepositoryProvider(planId)),
+  )();
+  return switch (result) {
+    Success(value: final started) => started,
+    Failure(failure: final failure) => throw failure,
+  };
+});
+
+final completedPlanTopicsProvider = FutureProvider.family<Set<int>, String>((
+  ref,
+  planId,
+) async {
+  if (planId == basicsPlanId) {
+    return ref.watch(completedCourseTopicsProvider.future);
+  }
+  final result = await GetCompletedCourseTopics(
+    ref.watch(planProgressRepositoryProvider(planId)),
+  )();
+  return switch (result) {
+    Success(value: final topics) => topics,
+    Failure(failure: final failure) => throw failure,
+  };
+});
+
+final completePlanTopicProvider = Provider.family<CompletePlanTopic, String>(
+  (ref, planId) => planId == basicsPlanId
+      ? ref.watch(completeCourseTopicProvider)
+      : CompleteBookChapter(
+          ref.watch(planProgressRepositoryProvider(planId)),
+          ref.watch(dayProgressRepositoryProvider),
+          _planById(planId),
+        ),
+);
+
+/// Сбрасывает загруженную тему для повторной загрузки. У курса семейство
+/// плана лишь читает [courseTopicByNumberProvider] и без его сброса отдало бы
+/// ту же ошибку.
+void invalidatePlanTopic(
+  void Function(ProviderOrFamily provider) invalidate,
+  PlanTopicRef topic,
+) {
+  if (topic.planId == basicsPlanId) {
+    invalidate(courseTopicByNumberProvider(topic.topic));
+  }
+  invalidate(planTopicByNumberProvider(topic));
+}
+
+/// Сбрасывает прогресс плана после записи. У курса сбрасываем провайдеры
+/// курса: семейство плана для него лишь читает их кэш.
+void invalidatePlanProgress(
+  void Function(ProviderOrFamily provider) invalidate,
+  String planId,
+) {
+  if (planId == basicsPlanId) {
+    invalidate(courseTopicProvider);
+    invalidate(completedCourseTopicsProvider);
+    invalidate(hasStartedCourseProvider);
+  }
+  invalidate(planTopicNumberProvider(planId));
+  invalidate(completedPlanTopicsProvider(planId));
+  invalidate(hasStartedPlanProvider(planId));
+}
 
 /// Прогресс дня: экраны вызывают markRead, репозиторий напрямую не трогают.
 final dayProgressProvider =

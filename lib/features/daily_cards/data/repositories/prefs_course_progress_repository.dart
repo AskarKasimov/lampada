@@ -8,14 +8,27 @@ import '../../domain/course_calendar.dart';
 import '../../domain/repositories/course_progress_repository.dart';
 
 /// Место чтения и отметки завершения хранятся отдельно в одной записи.
+/// Один класс ведёт и курс «Основы веры», и планы по книге: у каждого
+/// плана своя запись [key] и своё число тем [topicCount].
 class PrefsCourseProgressRepository implements CourseProgressRepository {
-  PrefsCourseProgressRepository(this._prefs);
+  PrefsCourseProgressRepository(
+    this._prefs, {
+    String key = courseKey,
+    int topicCount = courseTopicCount,
+  }) : _key = key,
+       _topicCount = topicCount;
 
   final SharedPreferences _prefs;
+  final String _key;
+  final int _topicCount;
 
   // Старый номер — только место чтения. Отсутствие completedTopics не даёт
   // оснований засчитывать все предыдущие темы: они могли быть пролистаны.
-  static const _key = 'course_progress_v4';
+  static const courseKey = 'course_progress_v4';
+
+  /// Запись прогресса плана по книге.
+  static String planKey(String planId) => 'reading_plan_progress_v1:$planId';
+
   bool _cacheNeedsReload = false;
 
   Future<Map<String, dynamic>> _read() async {
@@ -31,7 +44,7 @@ class PrefsCourseProgressRepository implements CourseProgressRepository {
     final topics = (json['completedTopics'] as List<dynamic>? ?? [])
         .cast<int>()
         .toSet();
-    if (topics.any((topic) => topic < 1 || topic > courseTopicCount)) {
+    if (topics.any((topic) => topic < 1 || topic > _topicCount)) {
       throw const FormatException('Некорректный номер завершённой темы');
     }
     return Set.unmodifiable(topics);
@@ -60,7 +73,7 @@ class PrefsCourseProgressRepository implements CourseProgressRepository {
   Future<Result<int>> currentTopic() async {
     await _writing;
     return _guard(
-      () async => normalizeCourseTopic((await _read())['topic'] as int? ?? 1),
+      () async => _normalize((await _read())['topic'] as int? ?? 1),
     );
   }
 
@@ -69,7 +82,7 @@ class PrefsCourseProgressRepository implements CourseProgressRepository {
     await _writing;
     return _guard(() async {
       final json = await _read();
-      if (normalizeCourseTopic(json['topic'] as int? ?? 1) != topic) {
+      if (_normalize(json['topic'] as int? ?? 1) != topic) {
         return null;
       }
       final page = json['page'] as int?;
@@ -96,7 +109,7 @@ class PrefsCourseProgressRepository implements CourseProgressRepository {
         (_) => _guard(
           () async => _write({
             ...await _read(),
-            'topic': normalizeCourseTopic(topic),
+            'topic': _normalize(topic),
             'page': page,
           }),
         ),
@@ -110,6 +123,8 @@ class PrefsCourseProgressRepository implements CourseProgressRepository {
       return _write({...json, 'completedTopics': completed});
     }),
   );
+
+  int _normalize(int topic) => topic.clamp(1, _topicCount);
 
   Future<Result<T>> _guard<T>(Future<T> Function() op) async {
     try {

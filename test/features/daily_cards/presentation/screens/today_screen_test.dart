@@ -22,6 +22,7 @@ import 'package:lampada/features/daily_cards/domain/entities/day_memory.dart';
 import 'package:lampada/features/daily_cards/domain/entities/day_progress.dart';
 import 'package:lampada/features/daily_cards/domain/entities/day_section.dart';
 import 'package:lampada/features/daily_cards/domain/entities/today_cards.dart';
+import 'package:lampada/features/daily_cards/domain/repositories/book_chapter_repository.dart';
 import 'package:lampada/features/daily_cards/domain/repositories/day_cards_repository.dart';
 import 'package:lampada/features/daily_cards/domain/repositories/day_progress_repository.dart';
 import 'package:lampada/features/daily_cards/presentation/providers/providers.dart';
@@ -30,6 +31,7 @@ import 'package:lampada/features/daily_cards/presentation/screens/course_reader_
 import 'package:lampada/features/daily_cards/presentation/screens/lamp_lit_screen.dart';
 import 'package:lampada/features/daily_cards/presentation/screens/today_screen.dart';
 import 'package:lampada/features/daily_cards/presentation/widgets/card_content.dart';
+import 'package:lampada/features/daily_cards/presentation/widgets/contents_pill_button.dart';
 import 'package:lampada/features/daily_cards/presentation/widgets/course_progress_header.dart';
 import 'package:lampada/features/daily_cards/presentation/widgets/day_memory_tile.dart';
 import 'package:lampada/features/daily_cards/presentation/widgets/day_wisdom_tile.dart';
@@ -39,6 +41,7 @@ import 'package:lampada/features/daily_cards/presentation/widgets/home_section_h
 import 'package:lampada/features/daily_cards/presentation/widgets/progress_dots.dart';
 import 'package:lampada/features/daily_cards/presentation/widgets/read_status_checks.dart';
 import 'package:lampada/features/daily_cards/presentation/widgets/reader_progress_rail.dart';
+import 'package:lampada/features/daily_cards/presentation/widgets/reading_plan_tile.dart';
 import 'package:lampada/features/daily_cards/presentation/widgets/streak_sheet.dart';
 import 'package:lampada/features/day_story/domain/entities/day_story.dart';
 import 'package:lampada/features/day_story/domain/repositories/day_story_repository.dart';
@@ -289,6 +292,26 @@ class _PendingSection extends OpenDaySectionRequestNotifier {
       (section: section, origin: SectionRequestOrigin.notification);
 }
 
+/// Главы планов по книге приходят без сети.
+class _FakeBookChapters implements BookChapterRepository {
+  _FakeBookChapters({this.offline = false});
+
+  final bool offline;
+  final requested = <int>[];
+
+  @override
+  Future<Result<String>> chapterText(
+    int page, {
+    bool forceRefresh = false,
+  }) async {
+    requested.add(page);
+    if (offline) {
+      return const Failure(AppFailure('Нет сети', kind: FailureKind.network));
+    }
+    return Success('Глава со страницы $page.');
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -316,8 +339,12 @@ void main() {
     DailyVerse? verse,
     void Function()? onVerseRequested,
     Future<DailyVerse> Function()? loadVerse,
+    BookChapterRepository? bookChapters,
   }) => ProviderScope(
     overrides: [
+      bookChapterRepositoryProvider.overrideWithValue(
+        bookChapters ?? _FakeBookChapters(),
+      ),
       // Стих дня ходит в сеть за главой Библии; без стиха карточки нет.
       verseOfDayProvider.overrideWith((ref, key) async {
         onVerseRequested?.call();
@@ -382,6 +409,139 @@ void main() {
     expect(find.byType(DayWisdomTile), findsOneWidget);
     expect(find.text('Мудрость дня'), findsOneWidget);
     expect(find.byType(CourseProgressHeader), findsOneWidget);
+  });
+
+  testWidgets('под курсом пять планов «Закона Божия» по частям книги', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final chapters = _FakeBookChapters();
+    await tester.pumpWidget(
+      buildApp(courseTopic: _basics, bookChapters: chapters),
+    );
+    await settle(tester);
+
+    for (final title in [
+      'Предварительные понятия',
+      'Молитвы',
+      'Священная история Ветхого и Нового Завета',
+      'О вере и жизни христианской',
+      'О богослужении православной церкви',
+    ]) {
+      expect(find.text(title), findsOneWidget);
+    }
+    expect(find.byType(ReadingPlanTile), findsNWidgets(5));
+    // Книга названа один раз над рядом, а не в стекле каждой карточки.
+    expect(find.text('Закон Божий'), findsOneWidget);
+    // Заголовок книги крупнее названий в карточках (19), но мельче
+    // заголовка раздела «Планы» (26): это подраздел.
+    expect(tester.widget<Text>(find.text('Закон Божий')).style?.fontSize, 22);
+    expect(find.textContaining('Слободской'), findsNothing);
+    final cards = [
+      for (var i = 0; i < 5; i++)
+        tester.getRect(find.byType(ReadingPlanTile).at(i)),
+    ];
+    expect(
+      tester.getRect(find.text('Закон Божий')).bottom,
+      lessThan(cards.first.top),
+    );
+    // Один ряд: карточки на одной высоте, каждая правее предыдущей, и ряд
+    // шире экрана, поэтому листается вбок.
+    for (var i = 1; i < 5; i++) {
+      expect(cards[i].top, cards.first.top);
+      expect(cards[i].left, greaterThan(cards[i - 1].right));
+    }
+    expect(cards.last.right, greaterThan(393));
+    // Вторая карточка видна наполовину: понятно, что ряд листается.
+    final secondVisible = 393 - cards[1].left;
+    expect(secondVisible / cards[1].width, closeTo(0.5, 0.02));
+    final row = find.ancestor(
+      of: find.byType(ReadingPlanTile).first,
+      matching: find.byType(Scrollable),
+    );
+    expect(
+      tester.widget<Scrollable>(row.first).axisDirection,
+      AxisDirection.right,
+    );
+    // Главная не ходит в сеть за текстом глав.
+    expect(chapters.requested, isEmpty);
+
+    // Вторая карточка видна наполовину: нажимаем по видимой части.
+    await tester.tapAt(
+      tester.getTopLeft(find.byType(ReadingPlanTile).at(1)) +
+          const Offset(40, 40),
+    );
+    await settle(tester);
+    await settle(tester);
+
+    expect(find.byType(CourseReaderScreen), findsOneWidget);
+    expect(
+      tester.widget<ContentsPillButton>(find.byType(ContentsPillButton)).label,
+      'Закон Божий · Глава №1',
+    );
+    expect(find.text('Глава со страницы 20.'), findsOneWidget);
+    expect(analytics.single('reading_plan_opened'), {
+      'plan': 'zakon_bozhij_2',
+      'source': 'tile',
+      'topic': 1,
+      'first_time': true,
+    });
+  });
+
+  testWidgets('глава плана не загрузилась: сбой с названием плана', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      buildApp(
+        courseTopic: _basics,
+        bookChapters: _FakeBookChapters(offline: true),
+      ),
+    );
+    await settle(tester);
+
+    // Вторая карточка видна наполовину: нажимаем по видимой части.
+    await tester.tapAt(
+      tester.getTopLeft(find.byType(ReadingPlanTile).at(1)) +
+          const Offset(40, 40),
+    );
+    await settle(tester);
+
+    expect(find.byType(CourseReaderScreen), findsNothing);
+    expect(analytics.single('content_load_failed'), {
+      'content': 'plan_chapter',
+      'kind': 'network',
+      'plan': 'zakon_bozhij_2',
+    });
+  });
+
+  testWidgets('прокрутка ряда планов отмечается один раз', (tester) async {
+    tester.view.physicalSize = const Size(393, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(buildApp(courseTopic: _basics));
+    await settle(tester);
+
+    final row = find.byType(ReadingPlanTile).first;
+    await tester.drag(row, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    await tester.drag(
+      find.byType(ReadingPlanTile).at(2),
+      const Offset(-300, 0),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      analytics.events.where((e) => e.name == 'reading_plans_scrolled'),
+      hasLength(1),
+    );
   });
 
   testWidgets('просьба из напоминания сразу открывает «Мудрость дня»', (

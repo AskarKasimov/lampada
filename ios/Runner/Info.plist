@@ -28,6 +28,10 @@
 		<false/>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
+		<!-- Копии постбеков SKAdNetwork от Apple уходят в AppMetrica, включая
+		     установки без IDFA: так Директ видит больше установок. -->
+		<key>NSAdvertisingAttributionReportEndpoint</key>
+		<string>https://appmetrica.yandex</string>
 		<key>NSUserTrackingUsageDescription</key>
 		<string>Так мы поймём, какая реклама помогает людям найти Лампаду. Рекламы внутри приложения нет.</string>
 		<key>UIApplicationSceneManifest</key>

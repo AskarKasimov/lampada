@@ -41,6 +41,18 @@ test("принимает полный общий и локальный мани�
   expect(selectLocale(root, "en")).toBe("ru");
 });
 
+test("принимает набор custom product page как локаль с суффиксом", () => {
+  const root = parseRootConfig(rootYaml.replace("locales: [ru]", "locales: [ru, ru-saints, en-GB]"));
+  expect(root.locales).toEqual(["ru", "ru-saints", "en-GB"]);
+  expect(parseLocaleConfig(localeYaml.replace("locale: ru", "locale: ru-saints"), "ru-saints").locale)
+    .toBe("ru-saints");
+  expect(screenshotUrl("ru-saints", "01-icon.png")).toBe("/locales/ru-saints/01-icon.png");
+  for (const wrong of ["ru-", "ru_saints", "ru-Saints", "ru/saints", "RU"]) {
+    expect(() => parseRootConfig(rootYaml.replace("locales: [ru]", `locales: ["${wrong}"]`)))
+      .toThrow("invalid locale");
+  }
+});
+
 test("разрешает нулевой и отрицательный сдвиг телефона для полного показа экрана", () => {
   expect(parseRootConfig(rootYaml.replace("phone_translate_y: 5", "phone_translate_y: 0"))
     .formats[0]?.phoneTranslateY).toBe(0);

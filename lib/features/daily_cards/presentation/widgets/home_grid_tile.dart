@@ -21,10 +21,15 @@ class HomeGridTile extends StatelessWidget {
     required this.background,
     this.titleTrailing,
     this.minimumHeight = minHeight,
+    this.wrapTitle = false,
     super.key,
   });
 
   final String title;
+
+  /// Длинное название переносится до трёх строк, а не уменьшается до
+  /// нечитаемого кегля. Названиям плиток дня перенос не нужен.
+  final bool wrapTitle;
 
   /// Цвета плитки берутся из стиля этого типа карточки.
   final CardType type;
@@ -111,6 +116,25 @@ class HomeGridTile extends StatelessWidget {
     );
   }
 
+  Widget _title(BuildContext context) {
+    // Цвет текста как у приветствия, а не цвет плитки.
+    final style = AppTheme.cardTitleStyle(context);
+    return wrapTitle
+        ? Text(
+            title,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          )
+        // Название дня в одну строку: если половины ширины мало, оно чуть
+        // уменьшается, а не переносится.
+        : FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(title, maxLines: 1, softWrap: false, style: style),
+          );
+  }
+
   /// Лёгкая отдача на нажатие плитки; выключенная плитка не вибрирует.
   static VoidCallback? _withHaptic(VoidCallback? onTap) => onTap == null
       ? null
@@ -142,21 +166,7 @@ class HomeGridTile extends StatelessWidget {
             // Отметка всегда справа, а не на новой строке под названием.
             child: Row(
               children: [
-                Expanded(
-                  // Название всегда в одну строку: если половины ширины
-                  // мало, оно чуть уменьшается, а не переносится. Цвет
-                  // текста как у приветствия, а не цвет плитки.
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      softWrap: false,
-                      style: AppTheme.cardTitleStyle(context),
-                    ),
-                  ),
-                ),
+                Expanded(child: _title(context)),
                 if (titleTrailing case final trailing?) ...[
                   const SizedBox(width: 6),
                   // Правая часть не шире потолка: при крупном тексте на
