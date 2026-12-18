@@ -54,6 +54,9 @@ flutter:
     - assets/illustrations/
     # Запись читалки для онбординга: H.264 600px без звука, ~250 КБ.
     - assets/video/
+    # Синодальный перевод по книгам (tool/build_bible_assets.dart): ~7 МБ,
+    # в сборке ~2 МБ. Раздел Библии на Азбуке закрыт проверкой браузера.
+    - assets/bible/
 
   fonts:
     - family: Lora

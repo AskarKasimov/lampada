@@ -1,38 +1,31 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:lampada/core/bible/synodal_text.dart';
 import 'package:lampada/core/network/remote_fetch_exception.dart';
 import 'package:lampada/core/result/result.dart';
 import 'package:lampada/features/reading/data/datasources/reading_remote_datasource.dart';
 
-/// Разметка стиха у Азбуки: номер главы и стиха в data-verse, язык — в классе.
-/// Русский синодальный это `lang-r`; церковнославянский приходит как `lang-cs`
-/// и в ридер попадать не должен.
-String _verse(
-  int chapter,
-  int number,
-  String text, {
-  String lang = 'r',
-  bool zachalo = false,
-}) =>
-    '<div data-lang="$lang" data-chapter="$chapter" data-line="$number" '
-    'data-verse="Jn.$chapter:$number" '
-    'class="verse lang-$lang line-$number col-1">'
-    // Скобки вокруг зачала Азбука кладёт ОТДЕЛЬНЫМИ текстовыми узлами,
-    // снаружи спана — удаление спана оставляло на экране «[]».
-    '${zachalo ? '[<span class="zachala"><a href="/zachala">Зач. 36.</a></span>] ' : ''}'
-    '<span class="christ-speech">$text</span>'
-    '<span class="icon-check checkbox"></span></div>';
+/// Вшитый текст: глава → стихи. Остальных глав нет, как вне ассета.
+class _Text implements SynodalText {
+  _Text(this.chapters);
 
-String _passagePage({
-  required String versesHtml,
-  String interpretsHtml =
-      '<ul class="interprets">'
-      '<li><a href="/otechnik/Feofilakt_Bolgarskij/tolkovanie-na-evangelie-ot-ioanna/10">'
-      'Феофилакт Болгарский, блж.</a></li></ul>',
-}) =>
-    '<html><body><div class="tbl-content">$versesHtml</div>'
-    '$interpretsHtml</body></html>';
+  final Map<int, List<SynodalVerse>> chapters;
+
+  @override
+  Future<List<SynodalVerse>> chapter(String book, int chapter) async {
+    final verses = chapters[chapter];
+    if (book != 'Jn' || verses == null) {
+      throw FormatException('нет главы $book.$chapter');
+    }
+    return verses;
+  }
+}
+
+/// Глава 10 из [count] стихов «СТИХ n».
+Map<int, List<SynodalVerse>> _chapter10(int count) => {
+  10: [for (var i = 1; i <= count; i++) (number: i, text: 'СТИХ $i')],
+};
 
 /// Ссылка на стих в блоке толкования — так её верстает Азбука.
 String _h5(int verse, String text) =>
@@ -77,31 +70,27 @@ final _singleVerseTwoParagraphs = [
   _txt('АБЗАЦ ВТОРОЙ'),
 ].join();
 
-/// Датасорс с подставными ответами: первый запрос — отрывок, второй —
-/// толкование. Заодно собираем URL, чтобы проверить параметр языка.
+/// Датасорс с подставным текстом и ответом толкования. Заодно собираем
+/// URL запросов.
 ({AzbykaReadingRemoteDatasource datasource, List<String> urls}) _serving({
-  required String passage,
+  Map<int, List<SynodalVerse>>? chapters,
   String? interpretation,
   int interpretationStatus = 200,
 }) {
   final urls = <String>[];
   final client = MockClient((request) async {
     urls.add(request.url.toString());
-    if (request.url.path.contains('otechnik')) {
-      return http.Response(
-        interpretation ?? '',
-        interpretationStatus,
-        headers: {'content-type': 'text/html; charset=utf-8'},
-      );
-    }
     return http.Response(
-      passage,
-      200,
+      interpretation ?? '',
+      interpretationStatus,
       headers: {'content-type': 'text/html; charset=utf-8'},
     );
   });
   return (
-    datasource: AzbykaReadingRemoteDatasource(client: client),
+    datasource: AzbykaReadingRemoteDatasource(
+      text: _Text(chapters ?? _chapter10(9)),
+      client: client,
+    ),
     urls: urls,
   );
 }
@@ -143,26 +132,25 @@ void main() {
   });
 
   group('загрузка отрывка', () {
-    test('запрашивает русский перевод параметром &r', () async {
-      // Без &r Азбука на части отрывков отдаёт церковнославянский —
-      // новоначальный получил бы нечитаемый текст.
-      final s = _serving(
-        passage: _passagePage(versesHtml: _verse(10, 1, 'СТИХ')),
-        interpretation: _interpretationPage(_perVerseChapter),
-      );
+    test(
+      'текст берётся из вшитого перевода, по сети только толкование',
+      () async {
+        final s = _serving(
+          interpretation: _interpretationPage(_perVerseChapter),
+        );
 
-      await s.datasource.fetch('Jn.10:1-1', timeout: timeout);
+        await s.datasource.fetch('Jn.10:1-1', timeout: timeout);
 
-      expect(s.urls.first, 'https://azbyka.ru/biblia/?Jn.10:1-1&r');
-    });
+        expect(s.urls, [
+          'https://azbyka.ru/otechnik/Feofilakt_Bolgarskij/'
+              'tolkovanie-na-evangelie-ot-ioanna/10',
+        ]);
+      },
+    );
 
     test('берёт только стихи запрошенного диапазона', () async {
       final s = _serving(
-        passage: _passagePage(
-          versesHtml: [
-            for (var i = 1; i <= 5; i++) _verse(10, i, 'СТИХ $i'),
-          ].join(),
-        ),
+        chapters: _chapter10(5),
         interpretation: _interpretationPage(_perVerseChapter),
       );
 
@@ -172,48 +160,29 @@ void main() {
       expect(dto.verses.first.text, 'СТИХ 2');
     });
 
-    test('церковнославянские стихи отбрасываются', () async {
+    test('межглавный отрывок собирается из двух глав', () async {
       final s = _serving(
-        passage: _passagePage(
-          versesHtml:
-              _verse(10, 1, 'СЛАВЯНСКИЙ', lang: 'cs') +
-              _verse(10, 1, 'РУССКИЙ'),
-        ),
-        interpretation: _interpretationPage(_perVerseChapter),
+        chapters: {
+          10: [(number: 41, text: 'КОНЕЦ 10'), (number: 42, text: 'ХВОСТ')],
+          11: [(number: 1, text: 'НАЧАЛО 11'), (number: 2, text: 'ЛИШНИЙ')],
+        },
       );
 
-      final dto = await s.datasource.fetch('Jn.10:1-1', timeout: timeout);
+      final dto = await s.datasource.fetch('Jn.10:42-11:1', timeout: timeout);
 
-      expect(dto.verses.single.text, 'РУССКИЙ');
-    });
-
-    test('богослужебная пометка «Зач.» в текст стиха не попадает', () async {
-      final s = _serving(
-        passage: _passagePage(
-          versesHtml: _verse(10, 1, 'Я есмь дверь.', zachalo: true),
-        ),
-        interpretation: _interpretationPage(_perVerseChapter),
-      );
-
-      final dto = await s.datasource.fetch('Jn.10:1-1', timeout: timeout);
-
-      expect(dto.verses.single.text, 'Я есмь дверь.');
-      expect(dto.verses.single.text, isNot(contains('Зач')));
+      expect(dto.verses.map((v) => (v.chapter, v.number)), [(10, 42), (11, 1)]);
     });
 
     test('человекочитаемая подпись отрывка', () async {
-      final s = _serving(
-        passage: _passagePage(versesHtml: _verse(10, 1, 'СТИХ')),
-        interpretation: _interpretationPage(_perVerseChapter),
-      );
+      final s = _serving(interpretation: _interpretationPage(_perVerseChapter));
 
       final dto = await s.datasource.fetch('Jn.10:1-9', timeout: timeout);
 
       expect(dto.label, 'Ин.10:1–9');
     });
 
-    test('на странице нет стихов → unknown, ретраить нечего', () async {
-      final s = _serving(passage: _passagePage(versesHtml: ''));
+    test('нет стихов отрывка → unknown, ретраить нечего', () async {
+      final s = _serving(chapters: const {});
 
       await expectLater(
         () => s.datasource.fetch('Jn.10:1-9', timeout: timeout),
@@ -226,16 +195,24 @@ void main() {
         ),
       );
     });
+
+    test('нет сети — чтение отдаётся без толкования', () async {
+      final datasource = AzbykaReadingRemoteDatasource(
+        text: _Text(_chapter10(3)),
+        client: MockClient((_) async => throw http.ClientException('офлайн')),
+      );
+
+      final dto = await datasource.fetch('Jn.10:1-3', timeout: timeout);
+
+      expect(dto.verses, hasLength(3));
+      expect(dto.interpretationAuthor, isNull);
+    });
   });
 
   group('толкование по стихам', () {
     test('у каждого стиха своё толкование, когда так размечено', () async {
       final s = _serving(
-        passage: _passagePage(
-          versesHtml: [
-            for (var i = 1; i <= 3; i++) _verse(10, i, 'СТИХ $i'),
-          ].join(),
-        ),
+        chapters: _chapter10(3),
         interpretation: _interpretationPage(_perVerseChapter),
       );
 
@@ -247,10 +224,7 @@ void main() {
     });
 
     test('подпись отрывка у одиночного стиха — сам стих', () async {
-      final s = _serving(
-        passage: _passagePage(versesHtml: _verse(10, 2, 'СТИХ')),
-        interpretation: _interpretationPage(_perVerseChapter),
-      );
+      final s = _serving(interpretation: _interpretationPage(_perVerseChapter));
 
       final dto = await s.datasource.fetch('Jn.10:2-2', timeout: timeout);
 
@@ -266,11 +240,7 @@ void main() {
         // звала бы за мыслью раньше, чем дочитан стих, которым она
         // завершается. Кнопка — только на последнем стихе группы (3-м).
         final s = _serving(
-          passage: _passagePage(
-            versesHtml: [
-              for (var i = 1; i <= 4; i++) _verse(10, i, 'СТИХ $i'),
-            ].join(),
-          ),
+          chapters: _chapter10(4),
           interpretation: _interpretationPage(_groupedChapter),
         );
 
@@ -289,7 +259,6 @@ void main() {
 
     test('абзацы одного блока склеиваются, а не теряются', () async {
       final s = _serving(
-        passage: _passagePage(versesHtml: _verse(10, 1, 'СТИХ')),
         interpretation: _interpretationPage(_singleVerseTwoParagraphs),
       );
 
@@ -301,10 +270,7 @@ void main() {
     test('стих без толкования остаётся без него', () async {
       // Группа без завершающего p.txt толкования не получает — обещать
       // кнопкой пустоту нельзя.
-      final s = _serving(
-        passage: _passagePage(versesHtml: _verse(10, 9, 'СТИХ 9')),
-        interpretation: _interpretationPage(_perVerseChapter),
-      );
+      final s = _serving(interpretation: _interpretationPage(_perVerseChapter));
 
       final dto = await s.datasource.fetch('Jn.10:9-9', timeout: timeout);
 
@@ -312,39 +278,17 @@ void main() {
       expect(dto.verses.single.interpretationRange, isNull);
     });
 
-    test('автор берётся из списка толкователей на странице', () async {
-      final s = _serving(
-        passage: _passagePage(versesHtml: _verse(10, 1, 'СТИХ')),
-        interpretation: _interpretationPage(_perVerseChapter),
-      );
+    test('автор — толкователь из таблицы страниц', () async {
+      final s = _serving(interpretation: _interpretationPage(_perVerseChapter));
 
       final dto = await s.datasource.fetch('Jn.10:1-1', timeout: timeout);
 
       expect(dto.interpretationAuthor, 'Феофилакт Болгарский, блж.');
     });
 
-    test('нет Феофилакта в списке — чтение всё равно отдаётся', () async {
-      final s = _serving(
-        passage: _passagePage(
-          versesHtml: _verse(10, 1, 'СТИХ'),
-          interpretsHtml:
-              '<ul class="interprets">'
-              '<li><a href="/otechnik/Lopuhin/x/10">Лопухин</a></li></ul>',
-        ),
-      );
-
-      final dto = await s.datasource.fetch('Jn.10:1-1', timeout: timeout);
-
-      expect(dto.verses, hasLength(1));
-      expect(dto.verses.single.interpretation, isNull);
-    });
-
     test('страница толкования упала — чтение всё равно отдаётся', () async {
       // Толкование приятно, но само чтение состоятельно и без него.
-      final s = _serving(
-        passage: _passagePage(versesHtml: _verse(10, 1, 'СТИХ')),
-        interpretationStatus: 500,
-      );
+      final s = _serving(interpretationStatus: 500);
 
       final dto = await s.datasource.fetch('Jn.10:1-1', timeout: timeout);
 
