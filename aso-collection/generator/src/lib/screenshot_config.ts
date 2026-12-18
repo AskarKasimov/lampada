@@ -144,7 +144,9 @@ function unique(values: string[], name: string) {
 
 function localeCode(value: unknown, name: string): string {
   const locale = stringValue(value, name);
-  if (!/^[a-z]{2}(?:-[A-Z]{2})?$/.test(locale)) {
+  // Строчный суффикс после локали — отдельный набор для custom product page
+  // (`ru-saints`); регион остаётся прописным (`en-GB`).
+  if (!/^[a-z]{2}(?:-[A-Z]{2})?(?:-[a-z][a-z0-9]*)?$/.test(locale)) {
     throw new ScreenshotConfigError(`${name}: invalid locale`);
   }
   return locale;
