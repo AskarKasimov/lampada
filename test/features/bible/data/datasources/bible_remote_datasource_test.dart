@@ -3,16 +3,18 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:lampada/core/bible/synodal_text.dart';
 import 'package:lampada/features/bible/data/datasources/bible_remote_datasource.dart';
 
-String _chapterPage({String interprets = ''}) =>
-    '<div class="verse lang-r" data-verse="Gen.1:1">В начале</div>'
-    '<div class="verse lang-r" data-verse="Gen.1:2">Земля же</div>'
-    '<ul class="interprets">$interprets</ul>';
-
-const _lopuhin =
-    '<li><a href="/otechnik/Lopuhin/tolkovaja_biblija_01/1">'
-    'Толковая Библия А.П. Лопухина</a></li>';
+class _Text implements SynodalText {
+  @override
+  Future<List<SynodalVerse>> chapter(String book, int chapter) async {
+    if (book != 'Gen' || chapter != 1) {
+      throw FormatException('нет главы $book.$chapter');
+    }
+    return const [(number: 1, text: 'В начале'), (number: 2, text: 'Земля же')];
+  }
+}
 
 const _interpretationPage =
     '<p class="h5"><span class="bibText1">'
@@ -20,72 +22,44 @@ const _interpretationPage =
     '<span class="quote synodal">Земля же</span></p>'
     '<p class="txt">О ЗЕМЛЕ</p>';
 
-/// Первый запрос — глава, второй — страница толкования.
-AzbykaBibleRemoteDatasource _serving({
-  required String chapter,
-  int interpretationStatus = 200,
-}) => AzbykaBibleRemoteDatasource(
-  client: MockClient((request) async {
-    final isInterpretation = request.url.path.contains('otechnik');
-    return http.Response.bytes(
-      utf8.encode(isInterpretation ? _interpretationPage : chapter),
-      isInterpretation ? interpretationStatus : 200,
-    );
-  }),
-);
-
-void main() {
-  test('читает только синодальные стихи выбранной главы', () async {
-    final source = AzbykaBibleRemoteDatasource(
+AzbykaBibleRemoteDatasource _serving({int status = 200, List<Uri>? requests}) =>
+    AzbykaBibleRemoteDatasource(
+      text: _Text(),
       client: MockClient((request) async {
-        expect(request.url.toString(), 'https://azbyka.ru/biblia/?Jn.3&r');
-        return http.Response.bytes(
-          utf8.encode('''
-        <div class="verse lang-r" data-verse="Jn.3:1">Первый стих<span class="icon-check checkbox"></span></div>
-        <div class="verse lang-c" data-verse="Jn.3:1">Другой перевод</div>
-        <div class="verse lang-r" data-verse="Jn.3:2">Второй <span class="zachala">зачало</span>стих</div>
-        <div class="verse lang-r" data-verse="Jn.4:1">Чужая глава</div>
-      '''),
-          200,
-        );
+        requests?.add(request.url);
+        return http.Response.bytes(utf8.encode(_interpretationPage), status);
       }),
     );
 
-    final chapter = await source.fetchChapter('Jn', 3);
-    expect(chapter.verses.map((verse) => verse.text), [
-      'Первый стих',
-      'Второй стих',
-    ]);
+void main() {
+  test('текст главы берётся из вшитого Синодального перевода', () async {
+    final chapter = await _serving().fetchChapter('Gen', 1);
+
+    expect(chapter.book, 'Gen');
+    expect(chapter.number, 1);
     expect(chapter.verses.map((verse) => verse.number), [1, 2]);
+    expect(chapter.verses.map((verse) => verse.text), ['В начале', 'Земля же']);
   });
 
-  test(
-    'убирает пустую пометку зачала и скрытую подсказку, сохраняя текст в скобках',
-    () async {
-      final source = AzbykaBibleRemoteDatasource(
-        client: MockClient(
-          (_) async => http.Response.bytes(
-            utf8.encode('''
-        <div class="verse lang-r" data-verse="Gen.1:1">[<span class="zachala">Зач. 1.</span>] В начале <abbr><span class="info" aria-hidden="true">Пояснение сайта</span>[сотворил Бог]</abbr> небо и землю.<span class="checkbox"></span></div>
-      '''),
-            200,
-          ),
-        ),
-      );
-
-      final chapter = await source.fetchChapter('Gen', 1);
-      expect(
-        chapter.verses.single.text,
-        'В начале [сотворил Бог] небо и землю.',
-      );
-    },
-  );
+  test('нет главы во вшитом тексте — ошибка, а не пустая глава', () async {
+    await expectLater(
+      _serving().fetchChapter('Gen', 99),
+      throwsFormatException,
+    );
+  });
 
   group('толкование', () {
+    test('запрашивается прямо со страницы толкователя', () async {
+      final requests = <Uri>[];
+      await _serving(requests: requests).fetchChapter('Gen', 1);
+
+      expect(requests, [
+        Uri.parse('https://azbyka.ru/otechnik/Lopuhin/tolkovaja_biblija_01/1'),
+      ]);
+    });
+
     test('привязывается к стиху и подписывается сокращением книги', () async {
-      final chapter = await _serving(
-        chapter: _chapterPage(interprets: _lopuhin),
-      ).fetchChapter('Gen', 1);
+      final chapter = await _serving().fetchChapter('Gen', 1);
 
       expect(chapter.verses[0].interpretation, isNull);
       expect(chapter.verses[1].interpretation, 'О ЗЕМЛЕ');
@@ -97,10 +71,7 @@ void main() {
     test(
       'сбой толкования не скрывает главу и оставляет её на перепроверку',
       () async {
-        final chapter = await _serving(
-          chapter: _chapterPage(interprets: _lopuhin),
-          interpretationStatus: 500,
-        ).fetchChapter('Gen', 1);
+        final chapter = await _serving(status: 500).fetchChapter('Gen', 1);
 
         expect(chapter.verses, hasLength(2));
         expect(chapter.verses.every((v) => v.interpretation == null), isTrue);
@@ -109,13 +80,16 @@ void main() {
       },
     );
 
-    test('у главы нет толкователя — это окончательный ответ', () async {
-      final chapter = await _serving(
-        chapter: _chapterPage(),
-      ).fetchChapter('Gen', 1);
+    test('нет сети — глава всё равно открывается', () async {
+      final source = AzbykaBibleRemoteDatasource(
+        text: _Text(),
+        client: MockClient((_) async => throw http.ClientException('офлайн')),
+      );
 
-      expect(chapter.verses.every((v) => v.interpretation == null), isTrue);
-      expect(chapter.interpretationsChecked, isTrue);
+      final chapter = await source.fetchChapter('Gen', 1);
+
+      expect(chapter.verses, hasLength(2));
+      expect(chapter.interpretationsChecked, isFalse);
     });
   });
 }

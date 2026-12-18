@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:lampada/core/azbyka/azbyka_interpretations.dart';
+import 'package:lampada/features/bible/domain/entities/bible_book.dart';
 
 /// Заголовок блока со ссылкой на стих — так его верстает Азбука.
 String _h5(String book, int chapter, int verse, String abbr, String text) =>
@@ -89,48 +90,72 @@ void main() {
     });
   });
 
-  group('выбор толкователя', () {
-    String page(List<(String, String)> links) =>
-        '<ul class="interprets">'
-        '${links.map((l) => '<li><a href="${l.$1}">${l.$2}</a></li>').join()}'
-        '</ul>';
+  group('страница толкования', () {
+    const both = [Interpreter.feofilakt, Interpreter.lopuhin];
 
-    test('берёт первого толкователя по приоритету, а не по порядку', () {
-      final link = AzbykaInterpretations.interpreterLink(
-        html_parser.parse(
-          page([
-            ('/otechnik/Lopuhin/tolkovaja_biblija_63/1', 'Лопухин'),
-            ('/otechnik/Feofilakt_Bolgarskij/rim/1', 'Феофилакт'),
-          ]),
-        ),
-        const ['Feofilakt_Bolgarskij', 'Lopuhin'],
-      );
+    test('Феофилакт на главу Евангелия', () {
+      final page = AzbykaInterpretations.pageFor('Mt', 5, both);
 
       expect(
-        link?.href,
-        'https://azbyka.ru/otechnik/Feofilakt_Bolgarskij/rim/1',
+        page?.uri.toString(),
+        'https://azbyka.ru/otechnik/Feofilakt_Bolgarskij/'
+        'tolkovanie-na-evangelie-ot-matfeja/5',
       );
-      expect(link?.author, 'Феофилакт');
+      expect(page?.author, 'Феофилакт Болгарский, блж.');
     });
 
-    test('без первого по приоритету берёт следующего', () {
-      final link = AzbykaInterpretations.interpreterLink(
-        html_parser.parse(
-          page([('/otechnik/Lopuhin/tolkovaja_biblija_01/1', 'Лопухин')]),
-        ),
-        const ['Feofilakt_Bolgarskij', 'Lopuhin'],
-      );
+    test('без Феофилакта на книгу берётся Лопухин', () {
+      final page = AzbykaInterpretations.pageFor('Ps', 22, both);
 
-      expect(link?.author, 'Лопухин');
+      expect(
+        page?.uri.toString(),
+        'https://azbyka.ru/otechnik/Lopuhin/tolkovaja_biblija_22/22',
+      );
+      expect(page?.author, 'Толковая Библия А.П. Лопухина');
     });
 
-    test('нет ни одного из толкователей — null', () {
-      final link = AzbykaInterpretations.interpreterLink(
-        html_parser.parse(page([('/otechnik/Efrem_Sirin/x/1', 'Ефрем')])),
-        const ['Feofilakt_Bolgarskij'],
+    test('неканоническая книга — свой адрес у Лопухина', () {
+      expect(
+        AzbykaInterpretations.pageFor('Sir', 7, both)?.uri.toString(),
+        'https://azbyka.ru/otechnik/Lopuhin/'
+        'tolkovanie-na-knigu-premudrosti-iisusa-syna-sirahova/7',
       );
+    });
 
-      expect(link, isNull);
+    test('толкование одной страницей — адрес без номера главы', () {
+      // Одноглавые книги и Феофилакт на Иакова вёрстаны одной страницей,
+      // адрес с номером главы перенаправляет на неё же.
+      expect(
+        AzbykaInterpretations.pageFor('Juda', 1, both)?.uri.toString(),
+        'https://azbyka.ru/otechnik/Feofilakt_Bolgarskij/'
+        'tolkovanie-na-poslanie-svjatogo-apostola-iudy/',
+      );
+      expect(
+        AzbykaInterpretations.pageFor('Jac', 3, both)?.uri.toString(),
+        'https://azbyka.ru/otechnik/Feofilakt_Bolgarskij/'
+        'tolkovanie-na-pervoe-sobornoe-poslanie-apostola-iakova/',
+      );
+      expect(
+        AzbykaInterpretations.pageFor('Avd', 1, both)?.uri.toString(),
+        'https://azbyka.ru/otechnik/Lopuhin/tolkovaja_biblija_38/',
+      );
+    });
+
+    test('у каждой книги каталога есть толкование', () {
+      for (final book in bibleBooks) {
+        expect(
+          AzbykaInterpretations.pageFor(book.code, 1, both),
+          isNotNull,
+          reason: book.code,
+        );
+      }
+    });
+
+    test('нет толкования у выбранных толкователей — null', () {
+      expect(
+        AzbykaInterpretations.pageFor('Gen', 1, const [Interpreter.feofilakt]),
+        isNull,
+      );
     });
   });
 }

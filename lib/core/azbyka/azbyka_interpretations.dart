@@ -5,22 +5,29 @@ typedef AzbykaInterpretation = ({String text, String range});
 
 /// Разбор святоотеческих толкований Азбуки: общий для чтения дня и Библии.
 abstract final class AzbykaInterpretations {
-  /// Ссылка на страницу первого из [slugs], найденного в списке
-  /// толкователей страницы стихов. Порядок [slugs] — приоритет.
-  static ({String href, String author})? interpreterLink(
-    Document doc,
-    List<String> slugs,
+  /// Страница толкования главы у первого из [interpreters], кто толкует
+  /// книгу [book]. Порядок [interpreters] — приоритет.
+  ///
+  /// Раньше ссылку давала страница главы в azbyka.ru/biblia/, но этот
+  /// раздел закрыт проверкой браузера. Страницы толкователей открыты,
+  /// поэтому адреса собраны здесь (сверены с Азбукой 18.12.2026).
+  static ({Uri uri, String author})? pageFor(
+    String book,
+    int chapter,
+    List<Interpreter> interpreters,
   ) {
-    final links = doc.querySelectorAll('.interprets a[href]');
-    for (final slug in slugs) {
-      for (final a in links) {
-        final href = a.attributes['href']!;
-        if (!href.contains('/$slug/')) continue;
-        return (
-          href: href.startsWith('http') ? href : 'https://azbyka.ru$href',
-          author: a.text.trim(),
-        );
-      }
+    for (final interpreter in interpreters) {
+      final work = interpreter._works[book];
+      if (work == null) continue;
+      // Толкование одной страницей: адрес главы перенаправляет на неё же.
+      final single = work.endsWith('/');
+      return (
+        uri: Uri.parse(
+          'https://azbyka.ru/otechnik/${interpreter._slug}/'
+          '${single ? work : '$work/$chapter'}',
+        ),
+        author: interpreter.author,
+      );
     }
     return null;
   }
@@ -136,4 +143,125 @@ class _Segment {
 
   String fragment;
   final paragraphs = <String>[];
+}
+
+/// Толкователи Азбуки с покниговыми адресами. Работа с `/` на конце
+/// свёрстана одной страницей на всю книгу.
+enum Interpreter {
+  feofilakt('Feofilakt_Bolgarskij', 'Феофилакт Болгарский, блж.', {
+    'Mt': 'tolkovanie-na-evangelie-ot-matfeja',
+    'Mk': 'tolkovanie-na-evangelie-ot-marka',
+    'Lk': 'tolkovanie-na-evangelie-ot-luki',
+    'Jn': 'tolkovanie-na-evangelie-ot-ioanna',
+    'Act': 'tolkovanie-na-dejanija-svjatykh-apostolov',
+    'Jac': 'tolkovanie-na-pervoe-sobornoe-poslanie-apostola-iakova/',
+    '1Pet': 'tolkovanie-na-pervoe-poslanie-apostola-petra',
+    '2Pet': 'tolkovanie-na-vtoroe-poslanie-svjatogo-apostola-petra',
+    '1Jn': 'tolkovanie-na-pervoe-poslanie-svjatogo-apostola-ioanna',
+    '2Jn': 'tolkovanie-na-vtoroe-poslanie-svjatogo-apostola-ioanna/',
+    '3Jn': 'tolkovanie-na-trete-poslanie-svjatogo-apostola-ioanna/',
+    'Juda': 'tolkovanie-na-poslanie-svjatogo-apostola-iudy/',
+    'Rom': 'tolkovanie-na-poslanie-k-rimljanam-svjatogo-apostola-pavla',
+    '1Cor': 'tolkovanie-na-pervoe-poslanie-k-korinfjanam',
+    '2Cor': 'tolkovanie-na-vtoroe-poslanie-k-korinfjanam',
+    'Gal': 'tolkovanie-na-poslanie-k-galatam',
+    'Eph': 'tolkovanie-na-poslanie-k-efesjanam',
+    'Phil': 'tolkovanie-na-poslanie-k-filippijtsam',
+    'Col': 'tolkovanie-na-poslanie-k-kolossjanam',
+    '1Thes': 'tolkovanie-na-pervoe-poslanie-k-fessalonikijtsam',
+    '2Thes': 'tolkovanie-na-vtoroe-poslanie-k-fessalonikijtsam',
+    '1Tim': 'tolkovanie-na-pervoe-poslanie-k-timofeju',
+    '2Tim': 'tolkovanie-na-vtoroe-poslanie-k-timofeju',
+    'Tit': 'tolkovanie-na-poslanie-k-titu',
+    'Phlm': 'tolkovanie-na-poslanie-sv-apostola-pavla-k-filimonu/',
+    'Hebr': 'tolkovanie-na-poslanie-k-evrejam',
+  }),
+  lopuhin('Lopuhin', 'Толковая Библия А.П. Лопухина', {
+    'Gen': 'tolkovaja_biblija_01',
+    'Ex': 'tolkovaja_biblija_02',
+    'Lev': 'tolkovaja_biblija_03',
+    'Num': 'tolkovaja_biblija_04',
+    'Deut': 'tolkovaja_biblija_05',
+    'Nav': 'tolkovaja_biblija_06',
+    'Judg': 'tolkovaja_biblija_07',
+    'Rth': 'tolkovaja_biblija_08',
+    '1Sam': 'tolkovaja_biblija_09',
+    '2Sam': 'tolkovaja_biblija_10',
+    '1King': 'tolkovaja_biblija_11',
+    '2King': 'tolkovaja_biblija_12',
+    '1Chron': 'tolkovaja_biblija_13',
+    '2Chron': 'tolkovaja_biblija_14',
+    'Ezr': 'tolkovaja_biblija_15',
+    '2Ezr': 'tolkovanie-na-vtoruyu-knigu-ezdry',
+    'Nehem': 'tolkovaja_biblija_16',
+    'Tov': 'tolkovanie-na-knigu-tovita',
+    'Judf': 'tolkovanie-na-knigu-iudifi',
+    'Est': 'tolkovaja_biblija_20',
+    '1Mac': 'tolkovanie-na-pervuyu-knigu-makkavejskuyu',
+    '2Mac': 'tolkovanie-na-vtoruyu-knigu-makkavejskuyu',
+    '3Mac': 'tolkovanie-na-tretyu-knigu-makkavejskuyu',
+    'Job': 'tolkovaja_biblija_21',
+    'Ps': 'tolkovaja_biblija_22',
+    'Prov': 'tolkovaja_biblija_23',
+    'Eccl': 'tolkovaja_biblija_24',
+    'Song': 'tolkovaja_biblija_25',
+    'Solom': 'tolkovanie-na-knigu-premudrosti-solomona',
+    'Sir': 'tolkovanie-na-knigu-premudrosti-iisusa-syna-sirahova',
+    'Is': 'tolkovaja_biblija_28',
+    'Jer': 'tolkovaja_biblija_29',
+    'Lam': 'tolkovaja_biblija_30',
+    'pJer': 'tolkovanie-na-poslanie-ieremii/',
+    'Bar': 'tolkovanie-na-knigu-proroka-varuha',
+    'Ezek': 'tolkovaja_biblija_33',
+    'Dan': 'tolkovaja_biblija_34',
+    'Hos': 'tolkovaja_biblija_35',
+    'Joel': 'tolkovaja_biblija_36',
+    'Am': 'tolkovaja_biblija_37',
+    'Avd': 'tolkovaja_biblija_38/',
+    'Jona': 'tolkovaja_biblija_39',
+    'Mic': 'tolkovaja_biblija_40',
+    'Naum': 'tolkovaja_biblija_41',
+    'Habak': 'tolkovaja_biblija_42',
+    'Sofon': 'tolkovaja_biblija_43',
+    'Hag': 'tolkovaja_biblija_44',
+    'Zah': 'tolkovaja_biblija_45',
+    'Mal': 'tolkovaja_biblija_46',
+    '3Ezr': 'tolkovanie-na-tretyu-knigu-ezdry',
+    'Mt': 'tolkovaja_biblija_51',
+    'Mk': 'tolkovaja_biblija_52',
+    'Lk': 'tolkovaja_biblija_53',
+    'Jn': 'tolkovaja_biblija_54',
+    'Act': 'tolkovaja_biblija_55',
+    'Jac': 'tolkovaja_biblija_56',
+    '1Pet': 'tolkovaja_biblija_57',
+    '2Pet': 'tolkovaja_biblija_58',
+    '1Jn': 'tolkovaja_biblija_59',
+    '2Jn': 'tolkovaja_biblija_60/',
+    '3Jn': 'tolkovaja_biblija_61/',
+    'Juda': 'tolkovaja_biblija_62/',
+    'Rom': 'tolkovaja_biblija_63',
+    '1Cor': 'tolkovaja_biblija_64',
+    '2Cor': 'tolkovaja_biblija_65',
+    'Gal': 'tolkovaja_biblija_66',
+    'Eph': 'tolkovaja_biblija_67',
+    'Phil': 'tolkovaja_biblija_68',
+    'Col': 'tolkovaja_biblija_69',
+    '1Thes': 'tolkovaja_biblija_70',
+    '2Thes': 'tolkovaja_biblija_71',
+    '1Tim': 'tolkovaja_biblija_72',
+    '2Tim': 'tolkovaja_biblija_73',
+    'Tit': 'tolkovaja_biblija_74',
+    'Phlm': 'tolkovaja_biblija_75/',
+    'Hebr': 'tolkovaja_biblija_76',
+    'Apok': 'tolkovaja_biblija_77',
+  });
+
+  const Interpreter(this._slug, this.author, this._works);
+
+  final String _slug;
+
+  /// Подпись толкования в интерфейсе.
+  final String author;
+
+  final Map<String, String> _works;
 }

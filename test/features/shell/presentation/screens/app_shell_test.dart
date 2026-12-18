@@ -297,7 +297,7 @@ void main() {
   ) async {
     await prefs.setString(
       'bible_chapter_v1:Jn.1',
-      '{"book":"Jn","number":1,"verses":[{"number":1,"text":"Первый стих Иоанна"}]}',
+      '{"book":"Jn","number":1,"verses":[{"number":1,"text":"Первый стих Иоанна"}],"interpretationsChecked":true}',
     );
     await tester.pumpWidget(buildApp(platform: TargetPlatform.iOS));
     await settle(tester);
@@ -314,7 +314,7 @@ void main() {
   testWidgets('кнопки читалки Библии не уходят под навбар', (tester) async {
     await prefs.setString(
       'bible_chapter_v1:Jn.1',
-      '{"book":"Jn","number":1,"verses":[{"number":1,"text":"Первый стих Иоанна"}]}',
+      '{"book":"Jn","number":1,"verses":[{"number":1,"text":"Первый стих Иоанна"}],"interpretationsChecked":true}',
     );
     tester.view.padding = const FakeViewPadding(bottom: 34 * 3);
     addTearDown(tester.view.reset);
@@ -336,7 +336,7 @@ void main() {
   ) async {
     await prefs.setString(
       'bible_chapter_v1:Jn.1',
-      '{"book":"Jn","number":1,"verses":[{"number":1,"text":"Первый стих Иоанна"}]}',
+      '{"book":"Jn","number":1,"verses":[{"number":1,"text":"Первый стих Иоанна"}],"interpretationsChecked":true}',
     );
     await tester.pumpWidget(buildApp(platform: TargetPlatform.iOS));
     await settle(tester);
@@ -354,7 +354,7 @@ void main() {
     await prefs.setBool('reminders_asked', false);
     await prefs.setString(
       'bible_chapter_v1:Jn.1',
-      '{"book":"Jn","number":1,"verses":[{"number":1,"text":"Первый стих Иоанна"}]}',
+      '{"book":"Jn","number":1,"verses":[{"number":1,"text":"Первый стих Иоанна"}],"interpretationsChecked":true}',
     );
     await tester.pumpWidget(buildApp(platform: TargetPlatform.iOS));
     await settle(tester);
@@ -602,7 +602,7 @@ void main() {
   testWidgets('из Библии навбар переключает на Профиль', (tester) async {
     await prefs.setString(
       'bible_chapter_v1:Jn.1',
-      '{"book":"Jn","number":1,"verses":[{"number":1,"text":"Первый стих Иоанна"}]}',
+      '{"book":"Jn","number":1,"verses":[{"number":1,"text":"Первый стих Иоанна"}],"interpretationsChecked":true}',
     );
     await tester.pumpWidget(buildApp(platform: TargetPlatform.iOS));
     await settle(tester);
@@ -620,7 +620,7 @@ void main() {
   ) async {
     await prefs.setString(
       'bible_chapter_v1:Jn.1',
-      '{"book":"Jn","number":1,"verses":[{"number":1,"text":"Первый стих Иоанна"},{"number":2,"text":"Второй стих Иоанна"}]}',
+      '{"book":"Jn","number":1,"verses":[{"number":1,"text":"Первый стих Иоанна"},{"number":2,"text":"Второй стих Иоанна"}],"interpretationsChecked":true}',
     );
     await tester.pumpWidget(buildApp());
     await settle(tester);
@@ -649,7 +649,7 @@ void main() {
     (tester) async {
       await prefs.setString(
         'bible_chapter_v1:Jn.3',
-        '{"book":"Jn","number":3,"verses":[{"number":1,"text":"Первый стих Иоанна"},{"number":2,"text":"Сохранённый стих Иоанна"}]}',
+        '{"book":"Jn","number":3,"verses":[{"number":1,"text":"Первый стих Иоанна"},{"number":2,"text":"Сохранённый стих Иоанна"}],"interpretationsChecked":true}',
       );
       await prefs.setString(
         'bible_progress_v1:Jn.3',
@@ -1308,7 +1308,7 @@ void main() {
     // где бы юзер ни был в прошлый раз.
     await prefs.setString(
       'bible_chapter_v1:Jn.1',
-      '{"book":"Jn","number":1,"verses":[{"number":1,"text":"Первый стих Иоанна"}]}',
+      '{"book":"Jn","number":1,"verses":[{"number":1,"text":"Первый стих Иоанна"}],"interpretationsChecked":true}',
     );
     final container = ProviderContainer(
       overrides: [

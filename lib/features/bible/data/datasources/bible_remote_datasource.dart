@@ -7,6 +7,7 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
 import '../../../../core/azbyka/azbyka_interpretations.dart';
+import '../../../../core/bible/synodal_text.dart';
 import '../../../../core/log/net_log.dart';
 import '../../../../core/network/remote_fetch_exception.dart';
 import '../../../../core/result/result.dart';
@@ -17,59 +18,32 @@ abstract interface class BibleRemoteDatasource {
   Future<BibleChapterDto> fetchChapter(String book, int chapter);
 }
 
+/// Глава из вшитого Синодального перевода и толкование к ней с Азбуки.
+/// По сети идёт только толкование, поэтому глава открывается и без неё.
 class AzbykaBibleRemoteDatasource implements BibleRemoteDatasource {
-  AzbykaBibleRemoteDatasource({http.Client? client})
-    : _client = client ?? http.Client();
+  AzbykaBibleRemoteDatasource({SynodalText? text, http.Client? client})
+    : _text = text ?? AssetSynodalText(),
+      _client = client ?? http.Client();
 
+  final SynodalText _text;
   final http.Client _client;
 
-  // Глава получает прежние 10 секунд, толкование — остаток общего бюджета.
-  static const _budget = Duration(seconds: 12);
-  static const _chapterTimeout = Duration(seconds: 10);
-  static const _minInterpretationTime = Duration(milliseconds: 500);
+  // Толкование приходит вместе с главой, поэтому на медленной сети ждём
+  // его недолго: текст уже есть, держать экран загрузки незачем.
+  static const _interpretationTimeout = Duration(seconds: 6);
 
   // Феофилакт — как в чтении дня; у Ветхого Завета и Откровения его нет,
   // а Толковая Библия Лопухина покрывает все книги.
-  static const _interpreterSlugs = ['Feofilakt_Bolgarskij', 'Lopuhin'];
+  static const _interpreters = [Interpreter.feofilakt, Interpreter.lopuhin];
 
   @override
   Future<BibleChapterDto> fetchChapter(String book, int chapter) async {
-    final elapsed = Stopwatch()..start();
-    final document = await _get(
-      Uri.parse('https://azbyka.ru/biblia/?$book.$chapter&r'),
-      _chapterTimeout,
-    );
-    final verses = <BibleVerseDto>[];
-    for (final element in document.querySelectorAll(
-      'div.verse.lang-r[data-verse]',
-    )) {
-      final reference = element.attributes['data-verse'];
-      final match = RegExp(
-        r'^([A-Za-z0-9]+)\.(\d+):(\d+)$',
-      ).firstMatch(reference ?? '');
-      if (match == null ||
-          match.group(1) != book ||
-          int.parse(match.group(2)!) != chapter) {
-        continue;
-      }
-      element
-          .querySelectorAll('.checkbox, .zachala, .info[aria-hidden]')
-          .forEach((node) => node.remove());
-      // Скобки вокруг зачала остаются после удаления его узла; это пометка
-      // сайта, а непустые скобки Синодального перевода сохраняем.
-      final text = element.text
-          .replaceAll(RegExp(r'\s+'), ' ')
-          .replaceFirst(RegExp(r'^\s*\[\s*\]\s*'), '')
-          .trim();
-      if (text.isEmpty) continue;
-      verses.add(BibleVerseDto(number: int.parse(match.group(3)!), text: text));
-    }
-    verses.sort((a, b) => a.number.compareTo(b.number));
+    final verses = [
+      for (final verse in await _text.chapter(book, chapter))
+        BibleVerseDto(number: verse.number, text: verse.text),
+    ];
     if (verses.isEmpty) {
-      throw RemoteFetchException(
-        FailureKind.unknown,
-        const FormatException('на странице нет синодальных стихов'),
-      );
+      throw FormatException('в главе $book.$chapter нет стихов');
     }
     final dto = BibleChapterDto(
       book: book,
@@ -78,20 +52,11 @@ class AzbykaBibleRemoteDatasource implements BibleRemoteDatasource {
       interpretationsChecked: true,
     );
 
-    final link = AzbykaInterpretations.interpreterLink(
-      document,
-      _interpreterSlugs,
-    );
-    if (link == null) return dto;
-    final left = _budget - elapsed.elapsed;
-    // Сбой толкования не должен скрывать саму главу.
-    if (left < _minInterpretationTime) {
-      netLog('на толкование $book.$chapter не осталось времени');
-      return dto.copyWith(interpretationsChecked: false);
-    }
+    final page = AzbykaInterpretations.pageFor(book, chapter, _interpreters);
+    if (page == null) return dto;
     try {
       final byVerse = AzbykaInterpretations.byVerse(
-        await _get(Uri.parse(link.href), left),
+        await _get(page.uri),
         book: book,
         chapter: chapter,
         abbreviation:
@@ -111,18 +76,19 @@ class AzbykaBibleRemoteDatasource implements BibleRemoteDatasource {
                     interpretationRange: byVerse[verse.number]!.range,
                   ),
         ],
-        interpretationAuthor: link.author,
+        interpretationAuthor: page.author,
       );
     } on Exception catch (error) {
+      // Сбой толкования не должен скрывать саму главу.
       netLog('толкование $book.$chapter не загрузилось: $error');
       return dto.copyWith(interpretationsChecked: false);
     }
   }
 
-  Future<Document> _get(Uri uri, Duration timeout) async {
+  Future<Document> _get(Uri uri) async {
     final http.Response response;
     try {
-      response = await _client.get(uri).timeout(timeout);
+      response = await _client.get(uri).timeout(_interpretationTimeout);
     } on TimeoutException catch (error) {
       throw RemoteFetchException(FailureKind.network, error);
     } on SocketException catch (error) {
