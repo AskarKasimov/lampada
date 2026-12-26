@@ -478,6 +478,39 @@ void main() {
     );
   });
 
+  testWidgets('книги Ветхого Завета стоят в библейском порядке', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 8000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          bibleRepositoryProvider.overrideWithValue(_FakeRepository()),
+        ],
+        child: const MaterialApp(home: Scaffold(body: BibleScreen())),
+      ),
+    );
+
+    final tops = [
+      for (final title in [
+        'Ветхий Завет',
+        'Бытие',
+        'Исход',
+        'Левит',
+        'Руфь',
+        'Псалтирь',
+        'Исаии',
+        'Аввакума',
+        'Малахии',
+        'Ездры 3-я',
+      ])
+        tester.getTopLeft(find.text(title)).dy,
+    ];
+    expect(tops, [...tops]..sort());
+  });
+
   testWidgets('кнопка справки открывает пояснение статусов глав', (
     tester,
   ) async {
@@ -580,9 +613,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Ветхий Завет'), -300);
     expect(find.text('Ветхий Завет'), findsOneWidget);
-    expect(find.text('Аввакума'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Аввакума'), -300);
-    expect(find.text('Аввакума'), findsOneWidget);
+    expect(find.text('Бытие'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Бытие'), -300);
+    expect(find.text('Бытие'), findsOneWidget);
   });
 
   testWidgets(

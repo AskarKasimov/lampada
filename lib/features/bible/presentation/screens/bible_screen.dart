@@ -28,7 +28,7 @@ class _BibleScreenState extends ConsumerState<BibleScreen> {
   // Каталог хранит книги в каноническом порядке: Новый Завет начинается с Mt.
   static final _oldTestamentBooks = [
     ...bibleBooks.takeWhile((book) => book.code != 'Mt'),
-  ]..sort((a, b) => a.title.compareTo(b.title));
+  ];
   static final _newTestamentBooks =
       [...bibleBooks.skipWhile((book) => book.code != 'Mt')]..sort((a, b) {
         const gospels = ['Mt', 'Mk', 'Lk', 'Jn'];
