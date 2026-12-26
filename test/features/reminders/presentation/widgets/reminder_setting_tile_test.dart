@@ -71,6 +71,13 @@ void main() {
   bool shown(WidgetTester tester) =>
       tester.widget<Switch>(find.byType(Switch)).value;
 
+  testWidgets('в строке только название и переключатель', (tester) async {
+    await pumpTile(tester, _Notifications(permitted: true), enabled: true);
+
+    expect(find.byType(Text), findsOneWidget);
+    expect(find.text('Напоминания'), findsOneWidget);
+  });
+
   testWidgets('без разрешения системы переключатель выключен', (tester) async {
     await pumpTile(tester, _Notifications(permitted: false), enabled: true);
 

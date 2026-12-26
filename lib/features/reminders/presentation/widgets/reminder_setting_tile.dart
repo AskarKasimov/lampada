@@ -44,22 +44,9 @@ class ReminderSettingTile extends ConsumerWidget {
           child: Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Напоминания',
-                      style: TextStyle(fontSize: 15, color: colors.ink),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Пока день не открыт',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colors.homeSubtitle,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  'Напоминания',
+                  style: TextStyle(fontSize: 15, color: colors.ink),
                 ),
               ),
               Switch.adaptive(
