@@ -478,9 +478,7 @@ void main() {
     );
   });
 
-  testWidgets('книги Ветхого Завета стоят в библейском порядке', (
-    tester,
-  ) async {
+  testWidgets('книги обоих заветов стоят в библейском порядке', (tester) async {
     await tester.binding.setSurfaceSize(const Size(800, 8000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -493,20 +491,13 @@ void main() {
       ),
     );
 
+    // Каталог хранит канонический порядок, по нему же идёт чтение подряд.
     final tops = [
-      for (final title in [
-        'Ветхий Завет',
-        'Бытие',
-        'Исход',
-        'Левит',
-        'Руфь',
-        'Псалтирь',
-        'Исаии',
-        'Аввакума',
-        'Малахии',
-        'Ездры 3-я',
+      for (final book in [
+        ...bibleBooks.skipWhile((book) => book.code != 'Mt'),
+        ...bibleBooks.takeWhile((book) => book.code != 'Mt'),
       ])
-        tester.getTopLeft(find.text(title)).dy,
+        tester.getTopLeft(find.text(book.title)).dy,
     ];
     expect(tops, [...tops]..sort());
   });
