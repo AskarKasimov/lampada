@@ -1,48 +1,77 @@
+# Порядок и тексты слайдов совпадают со страницей App Store.
+# Строки не длиннее 16 знаков: кегль общий и задаётся самой длинной.
 locale: ru
 slides:
+  - id: john
+    label: Библия вместо ленты
+    title:
+      - "Изучай Библию"
+      - "вместо"
+      - "думскроллинга"
+    theme: light
+    screenshot: john.png
+    zoom:
+      # Стих «В начале было Слово…» вместе со ссылкой 1:1.
+      - { x: 0.06, y: 0.405, width: 0.905, height: 0.205, scale: 1.35 }
+      # Плашка «От Иоанна 1»: края на 2 px внутри плашки (580–892 × 151–235
+      # в исходнике), чтобы овал не захватил фон экрана.
+      - { x: 0.6326, y: 0.0767, width: 0.3348, height: 0.0401, scale: 1.7, shape: pill }
   - id: today
     label: Главная
     title:
-      - "Тихая встреча"
-      - "с Богом каждый день"
+      - "Ближе к Богу"
+      - "с каждым днём"
     theme: light
-    screenshot: 01-today.png
-  - id: wisdom
-    label: Мудрость дня
-    title:
-      - "Одна мысль"
-      - "для твоего дня"
-    theme: light
-    screenshot: 02-card.png
+    screenshot: home.png
   - id: bible
     label: Библия
     title:
-      - "Выбирай главу Библии"
-      - "и читай даже без связи"
+      - "Вся Библия"
+      - "даже без связи"
     theme: light
     screenshot: 03-bible.png
-  - id: gospel
-    label: Евангелие с толкованием
+  - id: feast
+    label: Память дня
     title:
-      - "Изучай толкования"
-      - "к прочтенным стихам"
+      - "Какой сегодня"
+      - "праздник"
+    theme: light
+    screenshot: feast.png
+  - id: verse
+    label: Евангелие дня
+    title:
+      - "Евангелие"
+      - "на каждый день"
+    theme: light
+    screenshot: verse.png
+    zoom:
+      # Плашка «Евангелие дня»: края на 2 px внутри плашки (340–580 ×
+      # 162–225 в исходнике 920×2000), чтобы овал не захватил фон.
+      - { x: 0.3696, y: 0.081, width: 0.2609, height: 0.0315, scale: 1.8, shape: pill }
+      # Кнопка «Толкование» под стихом.
+      - { x: 0.07, y: 0.649, width: 0.893, height: 0.054, scale: 1.15 }
+  - id: interpretation
+    label: Толкование
+    title:
+      - "Толкование"
+      - "под стихом"
     theme: light
     screenshot: 04-gospel.png
     status_bar_background: "#736e68"
-  - id: story
-    label: Память дня
+  - id: advice
+    label: Совет дня
     title:
-      - "Святые и праздники"
-      - "каждый день"
+      - "Святые отвечают"
+      - "на твои вопросы"
     theme: light
-    screenshot: 05-story.png
+    screenshot: advice.png
   - id: course
     label: Основы веры
     title:
-      - "Курс из 365 тем о вере"
-      - "в своем темпе"
+      - "Основы веры"
+      - "простыми словами"
     theme: light
-    screenshot: 06-course.png
+    screenshot: course.png
 placements:
   header:
     title:
