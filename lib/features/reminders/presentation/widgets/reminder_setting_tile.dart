@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../providers/providers.dart';
+import 'reminders_blocked_hint.dart';
 
 /// Тумблер напоминаний в Профиле.
 ///
@@ -18,14 +19,24 @@ class ReminderSettingTile extends ConsumerWidget {
     final colors = AppColorsExtension.of(context);
     final settings = ref.watch(reminderSettingsProvider).value;
 
-    void setEnabled(bool value) {
-      ref.read(reminderSettingsProvider.notifier).setEnabled(enabled: value);
+    final permitted = ref.watch(remindersPermittedProvider).value ?? true;
+    // Включённое, но запрещённое системой не приходит: показываем как есть.
+    final active = (settings?.enabled ?? false) && permitted;
+
+    Future<void> setEnabled(bool value) async {
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      final notifier = ref.read(reminderSettingsProvider.notifier);
+      if (await notifier.setEnabled(enabled: value)) return;
+      showRemindersBlockedHint(
+        messenger,
+        onOpenSettings: notifier.openSystemSettings,
+      );
     }
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: settings == null ? null : () => setEnabled(!settings.enabled),
+        onTap: settings == null ? null : () => setEnabled(!active),
         child: Padding(
           padding:
               AppSpacing.of(context).horizontal +
@@ -52,7 +63,7 @@ class ReminderSettingTile extends ConsumerWidget {
                 ),
               ),
               Switch.adaptive(
-                value: settings?.enabled ?? false,
+                value: active,
                 onChanged: settings == null ? null : setEnabled,
               ),
             ],

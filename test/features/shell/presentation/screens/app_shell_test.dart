@@ -150,6 +150,12 @@ class _FakeNotifications implements NotificationService {
 
   @override
   Future<bool> isPermitted() async => permitted;
+
+  @override
+  Future<bool> isRequestBlocked() async => false;
+
+  @override
+  Future<void> openSettings() async {}
   @override
   Future<void> schedule(List<PlannedReminder> reminders) async {}
   @override
@@ -167,6 +173,9 @@ class _FakeProfileActions implements ProfileActionsService {
 
   @override
   Future<ShareOutcome?> shareApp() async => null;
+
+  @override
+  Future<bool> openReview() async => true;
 
   @override
   Future<bool> requestReview() async {

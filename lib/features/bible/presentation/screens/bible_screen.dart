@@ -26,19 +26,13 @@ class BibleScreen extends ConsumerStatefulWidget {
 
 class _BibleScreenState extends ConsumerState<BibleScreen> {
   // Каталог хранит книги в каноническом порядке: Новый Завет начинается с Mt.
+  // Список показывает их так же, чтобы совпадать с чтением подряд.
   static final _oldTestamentBooks = [
     ...bibleBooks.takeWhile((book) => book.code != 'Mt'),
-  ]..sort((a, b) => a.title.compareTo(b.title));
-  static final _newTestamentBooks =
-      [...bibleBooks.skipWhile((book) => book.code != 'Mt')]..sort((a, b) {
-        const gospels = ['Mt', 'Mk', 'Lk', 'Jn'];
-        final ai = gospels.indexOf(a.code);
-        final bi = gospels.indexOf(b.code);
-        if (ai >= 0 || bi >= 0) {
-          return (ai < 0 ? 4 : ai).compareTo(bi < 0 ? 4 : bi);
-        }
-        return a.title.compareTo(b.title);
-      });
+  ];
+  static final _newTestamentBooks = [
+    ...bibleBooks.skipWhile((book) => book.code != 'Mt'),
+  ];
   String? _selectedBook;
 
   @override

@@ -10,6 +10,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_link_button.dart';
 import '../../../../core/widgets/app_primary_button.dart';
 import '../providers/providers.dart';
+import '../widgets/reminders_blocked_hint.dart';
 
 /// Запрос разрешения на уведомления — ПОСЛЕ первой прочитанной карточки.
 ///
@@ -107,12 +108,22 @@ class _ReminderPermissionScreenState
                         label: 'Напоминать',
                         color: colors.accent,
                         onPressed: () async {
+                          final messenger = ScaffoldMessenger.maybeOf(context);
+                          final service = ref.read(notificationServiceProvider);
                           final granted = await notifier.requestAndEnable();
+                          final blocked =
+                              !granted && await service.isRequestBlocked();
                           _answer(
                             ReminderPromptChoice.allow,
                             osGranted: granted,
                           );
                           if (context.mounted) close();
+                          if (blocked) {
+                            showRemindersBlockedHint(
+                              messenger,
+                              onOpenSettings: notifier.openSystemSettings,
+                            );
+                          }
                         },
                       ),
                       const SizedBox(height: 6),

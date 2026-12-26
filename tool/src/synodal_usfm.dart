@@ -6,13 +6,16 @@
 ///
 /// Текст до первого стиха главы — короткий заголовок псалма («Псалом
 /// Давида.»), в Синодальной нумерации он не входит ни в один стих.
+///
+/// Плюс в метке (`\+add`) — вложенность: так источник размечает вставки
+/// внутри слов Христа (`\wj`).
 List<List<({int number, String text})>> parseSynodalUsfm(String usfm) {
   final chapters = <List<({int number, String text})>>[];
   final bodies = usfm.split(RegExp(r'^\\c \d+\s*$', multiLine: true));
   for (final body in bodies.skip(1)) {
     final clean = body
         .replaceAll(RegExp(r'\\f .*?\\f\*', dotAll: true), '')
-        .replaceAll(RegExp(r'\\(add|wj|em)\*?'), '');
+        .replaceAll(RegExp(r'\\\+?(add|wj|em)\*?'), '');
     final marker = RegExp(
       r'\\v (\d+)\s*(?:\\va (\d+)\\va\*)?|\\va (\d+)\\va\*',
     );
@@ -26,8 +29,10 @@ List<List<({int number, String text})>> parseSynodalUsfm(String usfm) {
       );
       final text = clean
           .substring(match.end, end)
-          .replaceAll(RegExp(r'\\[a-z0-9]+\*?'), ' ')
+          .replaceAll(RegExp(r'\\\+?[a-z0-9]+\*?'), ' ')
           .replaceAll(RegExp(r'\s+'), ' ')
+          // Пробел остаётся от вырезанной перед знаком сноски.
+          .replaceAllMapped(RegExp(r' ([,.;:!?])'), (m) => m[1]!)
           .trim();
       if (text.isNotEmpty) verses.add((number: number, text: text));
     }

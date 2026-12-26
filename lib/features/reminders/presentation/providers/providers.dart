@@ -31,6 +31,19 @@ final claimReturnReminderPromptProvider = Provider<ClaimReturnReminderPrompt>(
   (ref) => ClaimReturnReminderPrompt(ref.watch(returnPromptRepositoryProvider)),
 );
 
+/// Разрешает ли система уведомления прямо сейчас. Юзер меняет это в
+/// настройках телефона мимо приложения, поэтому `ReminderScheduler`
+/// перечитывает значение при каждом возврате из фона.
+final remindersPermittedProvider = FutureProvider<bool>((ref) async {
+  try {
+    return await ref.watch(notificationServiceProvider).isPermitted();
+  } on Object {
+    // Сбой проверки не повод снимать напоминания: лишнее расписание система
+    // сама не покажет.
+    return true;
+  }
+});
+
 /// Настройка напоминаний. Загружается один раз и живёт в состоянии: экран
 /// запроса, Профиль и планировщик должны видеть одно и то же.
 final reminderSettingsProvider =
@@ -58,6 +71,9 @@ class ReminderSettingsNotifier extends AsyncNotifier<ReminderSettings> {
     final granted = await ref
         .read(notificationServiceProvider)
         .requestPermission();
+    // До сохранения: иначе переключатель успел бы мигнуть выключенным.
+    ref.invalidate(remindersPermittedProvider);
+    await ref.read(remindersPermittedProvider.future);
     final saved = await _save(ReminderSettings(enabled: granted, asked: true));
     return granted && saved;
   }
@@ -67,18 +83,28 @@ class ReminderSettingsNotifier extends AsyncNotifier<ReminderSettings> {
   Future<void> declineForNow() =>
       _save(const ReminderSettings(enabled: false, asked: true));
 
-  Future<void> setEnabled({required bool enabled}) async {
+  /// Ведёт в настройки телефона, когда системный запрос уже не показать.
+  /// Напоминания считаем желанными сразу: как только юзер разрешит их там,
+  /// они заработают без второго нажатия в приложении.
+  Future<void> openSystemSettings() async {
+    await _save(const ReminderSettings(enabled: true, asked: true));
+    await ref.read(notificationServiceProvider).openSettings();
+  }
+
+  /// false — напоминания просили включить, но система не разрешила.
+  Future<bool> setEnabled({required bool enabled}) async {
     final analytics = ref.read(analyticsProvider);
     if (!enabled) {
       await ref.read(notificationServiceProvider).cancelAll();
       await _save(const ReminderSettings(enabled: false, asked: true));
       analytics.log(AnalyticsEvent.remindersToggled(enabled: false));
-      return;
+      return true;
     }
     final granted = await requestAndEnable();
     analytics.log(
       AnalyticsEvent.remindersToggled(enabled: true, osGranted: granted),
     );
+    return granted;
   }
 
   Future<bool> _save(ReminderSettings settings) async {

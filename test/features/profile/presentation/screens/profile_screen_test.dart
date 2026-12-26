@@ -36,7 +36,10 @@ class _FakeProfileActionsService implements ProfileActionsService {
   }
 
   @override
-  Future<bool> requestReview() async {
+  Future<bool> requestReview() async => true;
+
+  @override
+  Future<bool> openReview() async {
     reviewCalls++;
     return reviewResult;
   }
@@ -49,6 +52,12 @@ class _NotificationService implements NotificationService {
   Future<bool> requestPermission() async => true;
   @override
   Future<bool> isPermitted() async => true;
+
+  @override
+  Future<bool> isRequestBlocked() async => false;
+
+  @override
+  Future<void> openSettings() async {}
   @override
   Future<void> schedule(List<PlannedReminder> reminders) async {}
   @override
@@ -201,7 +210,7 @@ void main() {
     expect(actions.shareCalls, 1);
   });
 
-  testWidgets('«Оставить отзыв» зовёт запрос StoreKit', (tester) async {
+  testWidgets('«Оставить отзыв» открывает отзыв в магазине', (tester) async {
     await tester.pumpWidget(app());
 
     await tester.tap(find.text(actions.reviewLabel));

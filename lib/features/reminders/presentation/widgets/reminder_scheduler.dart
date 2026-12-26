@@ -36,16 +36,41 @@ class ReminderScheduler extends ConsumerStatefulWidget {
   ConsumerState<ReminderScheduler> createState() => _ReminderSchedulerState();
 }
 
-class _ReminderSchedulerState extends ConsumerState<ReminderScheduler> {
+class _ReminderSchedulerState extends ConsumerState<ReminderScheduler>
+    with WidgetsBindingObserver {
   /// Последнее отправленное в систему расписание — чтобы не дёргать плагин
   /// на каждый ребилд с тем же результатом.
   String? _lastPlan;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Юзер мог вернуться из настроек телефона, сменив разрешение.
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(remindersPermittedProvider);
+    }
+  }
 
   Future<void> _reschedule() async {
     final settings = ref.read(reminderSettingsProvider).value;
     final service = ref.read(notificationServiceProvider);
 
-    if (settings == null || !settings.enabled) {
+    final permission = ref.read(remindersPermittedProvider);
+    // Ответ системы ещё не пришёл: пересчёт запустит слушатель.
+    if (!permission.hasValue) return;
+
+    if (settings == null || !settings.enabled || !permission.requireValue) {
       if (_lastPlan != null) {
         _lastPlan = null;
         await service.cancelAll();
@@ -115,6 +140,7 @@ class _ReminderSchedulerState extends ConsumerState<ReminderScheduler> {
       ..listen(dayProgressProvider, (_, _) => _reschedule())
       ..listen(todayCardsProvider, (_, _) => _reschedule())
       ..listen(reminderSettingsProvider, (_, _) => _reschedule())
+      ..listen(remindersPermittedProvider, (_, _) => _reschedule())
       ..listen(storyProgressProvider, (_, _) => _reschedule())
       ..listen(completedCourseTopicsProvider, (_, _) => _reschedule());
 
