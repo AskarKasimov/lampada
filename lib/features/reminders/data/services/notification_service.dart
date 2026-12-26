@@ -1,11 +1,24 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/log/net_log.dart';
 import '../../../daily_cards/domain/entities/day_section.dart';
 import '../../domain/entities/planned_reminder.dart';
+
+/// Канал в `MainActivity`: плагин уведомлений не умеет ни открыть настройки,
+/// ни сказать, покажет ли Android системный запрос ещё раз.
+const notificationSettingsChannel = MethodChannel(
+  'ru.lampada.lampada/notifications',
+);
+
+/// Одноцветный значок строки состояния. Цветную иконку приложения Android
+/// закрасил бы сплошным кругом.
+const androidNotificationIcon = 'ic_notification';
 
 /// Платформенная часть напоминаний. Всё знание про
 /// `flutter_local_notifications` и часовые пояса заканчивается здесь —
@@ -25,6 +38,15 @@ abstract interface class NotificationService {
   /// Разрешены ли уведомления сейчас. Юзер мог отключить их в Настройках
   /// iOS мимо приложения, и хранимый флаг об этом не знает.
   Future<bool> isPermitted();
+
+  /// Система отказала, и повторный запрос окна уже не покажет: разрешить
+  /// уведомления можно только в настройках телефона. Так бывает на Android
+  /// после второго отказа и на версиях до 13, где запроса нет вовсе.
+  /// Спрашивать имеет смысл только после отказа в [requestPermission].
+  Future<bool> isRequestBlocked();
+
+  /// Открывает настройки уведомлений приложения.
+  Future<void> openSettings();
 
   Future<void> schedule(List<PlannedReminder> reminders);
 
@@ -79,7 +101,7 @@ class LocalNotificationService implements NotificationService {
           requestBadgePermission: false,
           requestSoundPermission: false,
         ),
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings(androidNotificationIcon),
       ),
       onDidReceiveNotificationResponse: (response) => onTap?.call(
         tapFrom(payload: response.payload, id: response.id, coldStart: false),
@@ -129,6 +151,35 @@ class LocalNotificationService implements NotificationService {
           AndroidFlutterLocalNotificationsPlugin
         >();
     return await android?.areNotificationsEnabled() ?? false;
+  }
+
+  static bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
+
+  @override
+  Future<bool> isRequestBlocked() async {
+    if (!_isAndroid) return false;
+    try {
+      final canAskAgain = await notificationSettingsChannel.invokeMethod<bool>(
+        'canAskAgain',
+      );
+      return !(canAskAgain ?? true);
+    } on Exception catch (e) {
+      netLog('не узнали, заблокирован ли запрос уведомлений: $e');
+      return false;
+    }
+  }
+
+  @override
+  Future<void> openSettings() async {
+    try {
+      if (_isAndroid) {
+        await notificationSettingsChannel.invokeMethod<void>('openSettings');
+      } else {
+        await launchUrl(Uri.parse('app-settings:'));
+      }
+    } on Exception catch (e) {
+      netLog('настройки уведомлений не открылись: $e');
+    }
   }
 
   @override

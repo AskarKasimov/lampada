@@ -20,6 +20,12 @@ class _Notifications implements NotificationService {
   Future<bool> requestPermission() async => true;
   @override
   Future<bool> isPermitted() async => false;
+
+  @override
+  Future<bool> isRequestBlocked() async => false;
+
+  @override
+  Future<void> openSettings() async {}
   @override
   Future<void> schedule(List<PlannedReminder> reminders) async {}
   @override

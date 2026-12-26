@@ -17,16 +17,28 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../support/fake_analytics.dart';
 
 class _Notifications implements NotificationService {
+  _Notifications({this.permitted = true});
+
+  bool permitted;
+  int scheduled = 0;
+  int cancelled = 0;
+
   @override
   Future<void> init({void Function(NotificationTap tap)? onTap}) async {}
   @override
   Future<bool> requestPermission() async => true;
   @override
-  Future<bool> isPermitted() async => true;
+  Future<bool> isPermitted() async => permitted;
+
   @override
-  Future<void> schedule(List<PlannedReminder> reminders) async {}
+  Future<bool> isRequestBlocked() async => false;
+
   @override
-  Future<void> cancelAll() async {}
+  Future<void> openSettings() async {}
+  @override
+  Future<void> schedule(List<PlannedReminder> reminders) async => scheduled++;
+  @override
+  Future<void> cancelAll() async => cancelled++;
 }
 
 class _Progress extends DayProgressNotifier {
@@ -43,15 +55,18 @@ void main() {
 
   Future<FakeAnalytics> pumpScheduler(
     WidgetTester tester,
-    SharedPreferences prefs,
-  ) async {
+    SharedPreferences prefs, [
+    _Notifications? notifications,
+  ]) async {
     final analytics = FakeAnalytics();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
           analyticsProvider.overrideWithValue(analytics),
-          notificationServiceProvider.overrideWithValue(_Notifications()),
+          notificationServiceProvider.overrideWithValue(
+            notifications ?? _Notifications(),
+          ),
           todayCardsProvider.overrideWith(
             (ref) async => TodayCards(
               title: 'Святитель Николай',
@@ -105,5 +120,37 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     final second = await pumpScheduler(tester, prefs);
     expect(second.names, isNot(contains('daytime_reminders_scheduled')));
+  });
+
+  testWidgets('возврат из настроек телефона пересобирает расписание', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'flutter.reminders_enabled': true});
+    final prefs = await SharedPreferences.getInstance();
+    final notifications = _Notifications(permitted: false);
+    Future<void> returnToApp() async {
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    await pumpScheduler(tester, prefs, notifications);
+    expect(notifications.scheduled, 0);
+
+    notifications.permitted = true;
+    await returnToApp();
+    expect(notifications.scheduled, 1);
+
+    notifications.permitted = false;
+    await returnToApp();
+    expect(notifications.cancelled, 1);
   });
 }

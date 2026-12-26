@@ -276,6 +276,9 @@ class _FakeProfileActions implements ProfileActionsService {
   Future<ShareOutcome?> shareApp() async => null;
 
   @override
+  Future<bool> openReview() async => true;
+
+  @override
   Future<bool> requestReview() async {
     reviewRequests++;
     return true;

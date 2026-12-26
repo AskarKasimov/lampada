@@ -49,4 +49,45 @@ void main() {
 
     expect(await actions.requestReview(), isFalse);
   });
+
+  test('кнопка на Android открывает страницу в RuStore, а не SDK', () async {
+    // Форма SDK показывается не чаще раза в сутки и только авторизованным:
+    // кнопка с ней часто ничего бы не делала.
+    final calls = <String>[];
+    final actions = PlatformProfileActionsService(
+      isAndroid: true,
+      requestRustoreReview: () async => calls.add('sdk'),
+      openStorePage: (url) async {
+        calls.add(url);
+        return true;
+      },
+    );
+
+    expect(await actions.openReview(), isTrue);
+    expect(calls, ['https://www.rustore.ru/catalog/app/ru.lampada.lampada']);
+  });
+
+  test('неоткрывшаяся страница RuStore возвращает неуспех', () async {
+    final actions = PlatformProfileActionsService(
+      isAndroid: true,
+      openStorePage: (_) async => throw StateError('нет браузера'),
+    );
+
+    expect(await actions.openReview(), isFalse);
+  });
+
+  test('кнопка на iOS просит отзыв через StoreKit', () async {
+    final calls = <String>[];
+    final actions = PlatformProfileActionsService(
+      isAndroid: false,
+      requestAppStoreReview: () async => calls.add('app-store'),
+      openStorePage: (url) async {
+        calls.add(url);
+        return true;
+      },
+    );
+
+    expect(await actions.openReview(), isTrue);
+    expect(calls, ['app-store']);
+  });
 }

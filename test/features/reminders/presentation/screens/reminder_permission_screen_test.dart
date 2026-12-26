@@ -14,9 +14,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../support/fake_analytics.dart';
 
 class _Notifications implements NotificationService {
-  _Notifications({this.grant = true});
+  _Notifications({this.grant = true, this.blocked = false});
 
   final bool grant;
+  final bool blocked;
 
   @override
   Future<void> init({void Function(NotificationTap tap)? onTap}) async {}
@@ -26,6 +27,12 @@ class _Notifications implements NotificationService {
 
   @override
   Future<bool> isPermitted() async => grant;
+
+  @override
+  Future<bool> isRequestBlocked() async => blocked;
+
+  @override
+  Future<void> openSettings() async {}
 
   @override
   Future<void> schedule(List<PlannedReminder> reminders) async {}
@@ -40,6 +47,7 @@ void main() {
   Future<void> pumpScreen(
     WidgetTester tester, {
     bool grant = true,
+    bool blocked = false,
     ReminderPromptTrigger trigger = ReminderPromptTrigger.wisdom,
   }) async {
     analytics = FakeAnalytics();
@@ -51,19 +59,21 @@ void main() {
           sharedPreferencesProvider.overrideWithValue(prefs),
           analyticsProvider.overrideWithValue(analytics),
           notificationServiceProvider.overrideWithValue(
-            _Notifications(grant: grant),
+            _Notifications(grant: grant, blocked: blocked),
           ),
         ],
         child: MaterialApp(
           theme: AppTheme.light,
-          home: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => ReminderPermissionScreen(trigger: trigger),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ReminderPermissionScreen(trigger: trigger),
+                  ),
                 ),
+                child: const Text('открыть'),
               ),
-              child: const Text('открыть'),
             ),
           ),
         ),
@@ -89,6 +99,25 @@ void main() {
       'choice': 'allow',
       'os_granted': false,
     });
+  });
+
+  testWidgets('без системного окна подсказывает про настройки', (tester) async {
+    await pumpScreen(tester, grant: false, blocked: true);
+
+    await tester.tap(find.text('Напоминать'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ReminderPermissionScreen), findsNothing);
+    expect(find.textContaining('выключены в настройках'), findsOneWidget);
+  });
+
+  testWidgets('отказ в системном окне не ведёт в настройки', (tester) async {
+    await pumpScreen(tester, grant: false);
+
+    await tester.tap(find.text('Напоминать'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('«Не сейчас» пишет отказ', (tester) async {

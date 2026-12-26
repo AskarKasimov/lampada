@@ -45,6 +45,12 @@ class _GrantingNotificationService implements NotificationService {
   Future<bool> isPermitted() async => true;
 
   @override
+  Future<bool> isRequestBlocked() async => false;
+
+  @override
+  Future<void> openSettings() async {}
+
+  @override
   Future<bool> requestPermission() async => true;
 
   @override

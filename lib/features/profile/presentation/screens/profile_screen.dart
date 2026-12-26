@@ -43,7 +43,7 @@ class ProfileScreen extends ConsumerWidget {
 
     Future<void> requestReview() async {
       analytics.log(AnalyticsEvent.reviewRequested(ReviewTrigger.profile));
-      final opened = await actions.requestReview();
+      final opened = await actions.openReview();
       if (opened || !context.mounted) return;
 
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
